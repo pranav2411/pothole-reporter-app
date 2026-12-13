@@ -19,5 +19,7 @@ node_modules/
 *.docx
 *.pptx
 
-# Local scripts
+# Local scripts & dataset zips
 set_admin_password.js
+Dataset Zip/
+ml/dataset/

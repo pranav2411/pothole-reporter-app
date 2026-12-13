@@ -1,14 +1,18 @@
-# GeoPothole AI — Free 2-Class Road Hazard Dataset Configuration
+# GeoPothole AI — 4-Class Road Hazard Dataset Configuration
 # Classes:
-#   0: pothole      (potholes, asphalt craters, severe road surface damage)
-#   1: bulk_garbage (illegal dumping, roadside garbage piles, overflowing waste)
+#   0: pothole       (potholes, road craters)
+#   1: bulk_garbage  (roadside garbage piles, illegal dumping)
+#   2: waterlogging  (flooded road / standing water)
+#   3: open_manhole  (uncovered / broken / damaged manhole)
 
 path: ./dataset
 train: images/train
 val: images/val
 test: images/test
 
-nc: 2
+nc: 4
 names:
   0: pothole
   1: bulk_garbage
+  2: waterlogging
+  3: open_manhole
