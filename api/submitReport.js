@@ -152,7 +152,7 @@ export default async function handler(request, response) {
                     estimatedCost: resolvedCost,
                     confirmations: updatedConfirmations
                 };
-                dispatchAlerts(updatedReportDetails, annotatedImage, image);
+                await dispatchAlerts(updatedReportDetails, annotatedImage, image);
 
                 const hazardWord = hazardCategory === 'bulk_garbage' ? 'bulk garbage dump' : 'pothole';
                 return response.status(200).json({
@@ -196,7 +196,7 @@ export default async function handler(request, response) {
         newReport.id = docRef.id;
         console.log('[submitReport] Report added to Firestore:', newReport.id, 'category:', hazardCategory);
 
-        dispatchAlerts(newReport, annotatedImage, image);
+        await dispatchAlerts(newReport, annotatedImage, image);
 
         return response.status(200).json({
             title: "Report Submitted!",
@@ -216,13 +216,15 @@ export default async function handler(request, response) {
 }
 
 // --- HELPER FUNCTIONS ---
-function dispatchAlerts(reportDetails, annotatedImageBase64, originalImageBase64) {
-    sendEmailReport(reportDetails, annotatedImageBase64, originalImageBase64).catch(err => {
-        console.error("Background Gmail SMTP error:", err.message);
-    });
-    sendDiscordAlert(reportDetails, annotatedImageBase64).catch(err => {
-        console.error("Background Discord webhook error:", err.message);
-    });
+async function dispatchAlerts(reportDetails, annotatedImageBase64, originalImageBase64) {
+    await Promise.allSettled([
+        sendEmailReport(reportDetails, annotatedImageBase64, originalImageBase64).catch(err => {
+            console.error("Gmail SMTP error:", err.message);
+        }),
+        sendDiscordAlert(reportDetails, annotatedImageBase64).catch(err => {
+            console.error("Discord webhook error:", err.message);
+        })
+    ]);
 }
 
 function resolveHazardCategory(requestedCategory, detections) {
