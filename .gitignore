@@ -1,10 +1,11 @@
 # Dependency directories
 node_modules/
 
-# Env files
+# Env files & Firebase service account keys
 .env
 .env.local
 .env.*.local
+*-firebase-adminsdk-*.json
 
 # Vercel build output
 .vercel

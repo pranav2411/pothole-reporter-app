@@ -1,7 +1,9 @@
 import http from 'http';
+import https from 'https';
 import fs from 'fs';
 import path from 'path';
 import dns from 'dns';
+import { spawn } from 'child_process';
 import { fileURLToPath } from 'url';
 
 try {
@@ -66,6 +68,60 @@ const server = http.createServer((req, res) => {
     // Parse URL path
     const urlObj = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     let pathname = urlObj.pathname;
+
+    // Local External Camera / Dashcam Stream Proxy (RTSP via ffmpeg or CORS-free HTTP MJPEG)
+    if (pathname === '/api/stream-proxy') {
+        const targetUrl = urlObj.searchParams.get('url');
+        if (!targetUrl || !/^(rtsp|http|https):\/\//i.test(targetUrl)) {
+            res.status(400).json({ message: 'Valid rtsp://, http://, or https:// stream URL required.' });
+            return;
+        }
+
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+
+        if (/^rtsp:\/\//i.test(targetUrl)) {
+            res.writeHead(200, {
+                'Content-Type': 'multipart/x-mixed-replace; boundary=ffmpeg'
+            });
+            const ff = spawn('ffmpeg', [
+                '-rtsp_transport', 'tcp',
+                '-i', targetUrl,
+                '-f', 'mpjpeg',
+                '-q:v', '6',
+                '-r', '10',
+                'pipe:1'
+            ], { stdio: ['ignore', 'pipe', 'pipe'] });
+
+            ff.stdout.pipe(res);
+            ff.stderr.on('data', () => {});
+            ff.on('error', (err) => {
+                console.warn('[stream-proxy] ffmpeg error (is ffmpeg installed?):', err.message);
+                if (!res.headersSent) res.writeHead(500);
+                res.end();
+            });
+            req.on('close', () => {
+                ff.kill('SIGKILL');
+            });
+            return;
+        }
+
+        // HTTP/HTTPS MJPEG or video stream proxy
+        const client = targetUrl.startsWith('https://') ? https : http;
+        const proxyReq = client.get(targetUrl, (proxyRes) => {
+            res.writeHead(proxyRes.statusCode || 200, {
+                'Content-Type': proxyRes.headers['content-type'] || 'multipart/x-mixed-replace; boundary=frame',
+                'Access-Control-Allow-Origin': '*'
+            });
+            proxyRes.pipe(res);
+        });
+        proxyReq.on('error', (err) => {
+            console.warn('[stream-proxy] HTTP proxy error:', err.message);
+            if (!res.headersSent) res.status(502).json({ message: `Stream unreachable: ${err.message}` });
+        });
+        req.on('close', () => proxyReq.destroy());
+        return;
+    }
 
     // Check if it's an API route
     if (API_ROUTES[pathname]) {

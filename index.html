@@ -18,6 +18,9 @@
     <script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
     <!-- EXIF metadata reader to extract exact GPS from photos -->
     <script src="https://cdn.jsdelivr.net/npm/exifr/dist/lite.umd.js"></script>
+    <!-- On-Device Free ONNX Runtime Web + Custom 2-Class Hazard Detector -->
+    <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"></script>
+    <script src="/js/hazard-detector.js"></script>
     
     <style>
         @import url('https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap');
@@ -428,7 +431,7 @@
                             </div>
                             <div class="text-[11px] leading-snug" style="color: var(--dark-navy);">
                                 <span class="font-extrabold" style="color: var(--crimson-red);">Next Step: AI Defect Scan</span>
-                                <p class="text-[10px] mt-0.5" style="color: var(--dark-navy-subtle);">Confirming the spot runs Roboflow vision model & Gemini AI to generate bounding box annotations, severity index (0-10), and estimated repair costs.</p>
+                                <p class="text-[10px] mt-0.5" style="color: var(--dark-navy-subtle);">Confirming the spot runs our custom on-device ONNX vision model to detect potholes &amp; bulk garbage, generate bounding boxes, severity index (0-10), and estimated remediation costs.</p>
                             </div>
                         </div>
 
@@ -460,7 +463,7 @@
                                     <span>AI SCANNING SURFACE</span>
                                 </div>
                                 <div class="absolute bottom-3 right-3 px-2.5 py-1 rounded-full text-[10px] font-mono font-bold text-white shadow-md" style="background-color: rgba(10,25,47,0.85); border: 1px solid var(--cornflower-blue);">
-                                    ROBOFLOW &amp; GEMINI
+                                    CUSTOM ONNX VISION
                                 </div>
                             </div>
                         </div>
@@ -569,29 +572,62 @@
 
     <!-- Fullscreen Windshield Dashcam Mode Modal -->
     <div id="dashcam-modal" class="fixed inset-0 z-[2000] bg-black text-white hidden flex flex-col justify-between overflow-hidden">
-        <!-- Live Camera Viewfinder Video -->
+        <!-- Live Camera Viewfinder Video / External Stream -->
         <video id="dashcam-video" autoplay playsinline muted class="absolute inset-0 w-full h-full object-cover z-0"></video>
+        <img id="dashcam-stream-img" crossorigin="anonymous" alt="External Dashcam Stream" class="hidden absolute inset-0 w-full h-full object-cover z-0" />
+        <canvas id="dashcam-overlay" class="absolute inset-0 w-full h-full pointer-events-none z-[5]"></canvas>
         <canvas id="dashcam-canvas" class="hidden"></canvas>
 
         <!-- Windshield HUD Overlay Top -->
-        <div class="relative z-10 p-4 sm:p-6 bg-gradient-to-b from-black/85 via-black/40 to-transparent flex flex-wrap items-center justify-between gap-3">
-            <div class="flex items-center gap-3">
-                <div class="flex items-center gap-2 px-3 py-1 rounded-full bg-red-600/90 text-white text-xs font-black uppercase tracking-wider animate-pulse">
-                    <span class="w-2 h-2 rounded-full bg-white"></span>
-                    <span>LIVE DASHCAM SCANNER</span>
+        <div class="relative z-10 p-3 sm:p-5 bg-gradient-to-b from-black/90 via-black/55 to-transparent flex flex-col gap-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2.5 flex-wrap">
+                    <div class="flex items-center gap-2 px-3 py-1 rounded-full bg-red-600/90 text-white text-xs font-black uppercase tracking-wider animate-pulse">
+                        <span class="w-2 h-2 rounded-full bg-white"></span>
+                        <span>LIVE DASHCAM SCANNER</span>
+                    </div>
+                    <span id="dashcam-model-badge" class="px-2.5 py-1 rounded-full bg-slate-800/90 border border-cyan-400/40 text-[10px] font-mono font-bold text-cyan-300">
+                        ONNX: Loading...
+                    </span>
+                    <div class="text-[11px] font-mono font-bold text-yellow-300">
+                        <span id="dashcam-gps-display">GPS: Tracking...</span>
+                    </div>
                 </div>
-                <div class="text-[11px] font-mono font-bold text-yellow-300">
-                    <span id="dashcam-gps-display">GPS: Tracking...</span>
+
+                <div class="flex items-center gap-2">
+                    <button id="btn-dashcam-test-scan" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-white/20 hover:bg-white/30 text-white transition border border-white/30 cursor-pointer">
+                        Scan Frame Now
+                    </button>
+                    <button id="btn-close-dashcam" class="px-4 py-1.5 rounded-xl text-xs font-black bg-red-600 hover:bg-red-700 text-white transition shadow-lg cursor-pointer">
+                        Exit Dashcam
+                    </button>
                 </div>
             </div>
 
-            <div class="flex items-center gap-2">
-                <button id="btn-dashcam-test-scan" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-white/20 hover:bg-white/30 text-white transition border border-white/30 cursor-pointer">
-                    Scan Frame Now
-                </button>
-                <button id="btn-close-dashcam" class="px-4 py-1.5 rounded-xl text-xs font-black bg-red-600 hover:bg-red-700 text-white transition shadow-lg cursor-pointer">
-                    Exit Dashcam
-                </button>
+            <!-- External Camera / Dashcam Video Source Selector -->
+            <div class="flex flex-wrap items-center gap-2 bg-black/65 border border-white/15 rounded-xl px-3 py-2 text-xs">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-300">Video Source:</span>
+                <select id="dashcam-source-type" class="bg-slate-900 text-white border border-white/25 rounded-lg px-2 py-1 text-xs font-semibold">
+                    <option value="camera">Phone / USB Dashcam</option>
+                    <option value="stream">External Stream URL (RTSP / MJPEG / HLS)</option>
+                    <option value="file">Recorded Dashcam Video (.mp4 / .mov)</option>
+                </select>
+
+                <!-- USB / Phone Camera Picker -->
+                <select id="dashcam-device-select" class="bg-slate-900 text-cyan-300 border border-white/25 rounded-lg px-2 py-1 text-xs max-w-[220px]">
+                    <option value="">Default Rear Camera</option>
+                </select>
+
+                <!-- External IP / RTSP / MJPEG Stream Input -->
+                <div id="dashcam-stream-controls" class="hidden flex items-center gap-1.5 flex-1 min-w-[220px]">
+                    <input id="dashcam-stream-url" type="text" placeholder="rtsp://192.168.1.1/live or http://.../mjpeg" class="flex-1 bg-slate-900 text-white border border-white/25 rounded-lg px-2.5 py-1 text-xs font-mono" />
+                    <button id="btn-dashcam-connect-stream" class="px-2.5 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs cursor-pointer">Connect</button>
+                </div>
+
+                <!-- Recorded Dashcam Video File Input -->
+                <div id="dashcam-file-controls" class="hidden flex items-center gap-1.5">
+                    <input id="dashcam-file-input" type="file" accept="video/*" class="text-[11px] text-slate-300 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-cyan-600 file:text-white hover:file:bg-cyan-500 cursor-pointer" />
+                </div>
             </div>
         </div>
 
@@ -811,16 +847,21 @@
             const hudTimerBadge = document.getElementById('hud-timer-badge');
 
             if (nearestReport && minDistance <= 50) {
+                const isGarbage = nearestReport.hazardCategory === 'bulk_garbage';
                 if (!alertedPotholeIds.has(nearestReport.id)) {
                     alertedPotholeIds.add(nearestReport.id);
                     playHazardChime();
-                    speakHazardWarning(`Caution: High severity road defect ahead in ${Math.round(minDistance)} meters.`);
+                    speakHazardWarning(isGarbage
+                        ? `Caution: Bulk garbage dump ahead in ${Math.round(minDistance)} meters.`
+                        : `Caution: High severity road defect ahead in ${Math.round(minDistance)} meters.`);
                 }
                 
                 if (proximityHud && currentDisplayedHazardId !== nearestReport.id) {
                     currentDisplayedHazardId = nearestReport.id;
                     hudDistance.textContent = `${Math.round(minDistance)}m Ahead (Severity ${nearestReport.severity || 'N/A'}/10)`;
-                    hudAddress.textContent = nearestReport.address || 'Reported Road Defect';
+                    hudAddress.textContent = nearestReport.address || (isGarbage ? 'Reported Bulk Garbage Dump' : 'Reported Road Defect');
+                    const hudMeta = document.getElementById('hud-meta');
+                    if (hudMeta) hudMeta.textContent = isGarbage ? 'Bulk Garbage Dump - Sanitation Alert' : 'High-Severity Pothole - Caution Recommended';
                     proximityHud.classList.remove('hidden');
 
                     // Auto-dismiss automatically after 10 seconds
@@ -989,9 +1030,14 @@
                         const marker = L.marker([report.latitude, report.longitude], { icon: markerIcon }).addTo(appMap);
                         incidentMarkers.push(marker);
 
+                        const isGarbage = report.hazardCategory === 'bulk_garbage';
+                        const catBadge = isGarbage
+                            ? `<span class="inline-block px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-extrabold mb-1">Bulk Garbage</span>`
+                            : `<span class="inline-block px-1.5 py-0.5 rounded bg-red-100 text-red-800 border border-red-300 text-[10px] font-extrabold mb-1">Road Pothole</span>`;
                         const imgTag = report.imageUrl ? `<img src="${report.imageUrl}" class="leaflet-popup-image" alt="Incident view">` : '';
                         marker.bindPopup(`
                             <div class="p-1 font-sans text-xs w-[220px]">
+                                ${catBadge}
                                 <b class="text-slate-800 text-xs font-bold block mb-1">${report.address || 'Reported Hazard'}</b>
                                 <div class="text-slate-500 mb-2 leading-relaxed text-[11px]">
                                     Status: <span class="font-bold text-blue-600">${report.status}</span><br>
@@ -1304,15 +1350,45 @@
             viewResult.classList.remove('hidden');
             loader.classList.remove('hidden');
             resultTitle.textContent = 'Analyzing Report';
-            resultMessage.textContent = 'Our AI models are scanning the image for potholes and analyzing hazard severity...';
+            resultMessage.textContent = 'Running custom 2-class vision model for potholes & bulk garbage...';
             resultImage.classList.add('hidden');
             assessmentDetails.classList.add('hidden');
             
             try {
+                // Run local ONNX model on the uploaded image if available
+                let clientDetections = [];
+                let detectedCategory = null;
+                if (window.HazardDetector && scanningPreviewImg) {
+                    await new Promise(resolve => {
+                        if (scanningPreviewImg.complete && scanningPreviewImg.naturalWidth > 0) return resolve();
+                        scanningPreviewImg.onload = resolve;
+                        scanningPreviewImg.onerror = resolve;
+                    });
+                    if (scanningPreviewImg.naturalWidth > 0) {
+                        const res = await window.HazardDetector.detectHazards(
+                            scanningPreviewImg,
+                            scanningPreviewImg.naturalWidth,
+                            scanningPreviewImg.naturalHeight
+                        );
+                        clientDetections = res.detections || [];
+                        if (clientDetections.length > 0) {
+                            const top = [...clientDetections].sort((a, b) => b.confidence - a.confidence)[0];
+                            detectedCategory = top.class;
+                        }
+                    }
+                }
+
                 const response = await fetch('/api/submitReport', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ image: currentImg, location: currentLocation })
+                    body: JSON.stringify({
+                        image: currentImg,
+                        location: currentLocation,
+                        detections: clientDetections,
+                        hazardCategory: detectedCategory,
+                        imageWidth: scanningPreviewImg?.naturalWidth || 640,
+                        imageHeight: scanningPreviewImg?.naturalHeight || 480
+                    })
                 });
 
                 let result;
@@ -1337,9 +1413,11 @@
                 }
                 
                 if (result.assessment && result.assessment.severity != null) {
+                    const catLabel = result.hazardCategory === 'bulk_garbage' ? 'Bulk Garbage Dump' : 'Road Pothole';
                     assessmentDetails.innerHTML = `
-                        <h3 class="font-extrabold uppercase tracking-wider mb-2 text-[10px]" style="color: var(--crimson-red);">AI Assessment Details</h3>
-                        <p><span class="font-bold text-slate-500">Classification:</span> ${result.assessment.potholeType || 'Road Pothole'}</p>
+                        <h3 class="font-extrabold uppercase tracking-wider mb-2 text-[10px]" style="color: var(--crimson-red);">Vision Assessment Details</h3>
+                        <p><span class="font-bold text-slate-500">Category:</span> <span class="font-bold">${catLabel}</span></p>
+                        <p><span class="font-bold text-slate-500">Classification:</span> ${result.assessment.potholeType || catLabel}</p>
                         <p><span class="font-bold text-slate-500">Severity Index:</span> <span class="font-bold text-amber-600">${result.assessment.severity}/10</span></p>
                         <p><span class="font-bold text-slate-500">Remediation Cost:</span> ${result.assessment.estimatedCost || 'N/A'}</p>
                     `;
@@ -1522,17 +1600,155 @@
         });
 
         // ==========================================
-        // FEATURE 3: CROWDSOURCED WINDSHIELD DASHCAM MODE
+        // ==========================================
+        // FEATURE 3: CROWDSOURCED WINDSHIELD DASHCAM MODE (Phone, USB Cam, RTSP/MJPEG Stream, or Video File)
         // ==========================================
         const btnOpenDashcam = document.getElementById('btn-open-dashcam');
         const btnCloseDashcam = document.getElementById('btn-close-dashcam');
         const btnDashcamTestScan = document.getElementById('btn-dashcam-test-scan');
+        const dashcamSourceType = document.getElementById('dashcam-source-type');
+        const dashcamDeviceSelect = document.getElementById('dashcam-device-select');
+        const dashcamStreamControls = document.getElementById('dashcam-stream-controls');
+        const dashcamStreamUrlInput = document.getElementById('dashcam-stream-url');
+        const btnDashcamConnectStream = document.getElementById('btn-dashcam-connect-stream');
+        const dashcamFileControls = document.getElementById('dashcam-file-controls');
+        const dashcamFileInput = document.getElementById('dashcam-file-input');
+
+        let activeDashcamMode = 'camera'; // 'camera' | 'stream-img' | 'stream-video' | 'file'
+        let dashcamFileObjectUrl = null;
+        const lastReportTimestamps = { pothole: 0, bulk_garbage: 0 };
+        const DASHCAM_REPORT_COOLDOWN_MS = 6000;
+
+        async function populateVideoDevices() {
+            if (!navigator.mediaDevices?.enumerateDevices || !dashcamDeviceSelect) return;
+            try {
+                const devices = await navigator.mediaDevices.enumerateDevices();
+                const videoInputs = devices.filter(d => d.kind === 'videoinput');
+                const currentVal = dashcamDeviceSelect.value;
+                dashcamDeviceSelect.innerHTML = '<option value="">Default Rear Camera</option>';
+                videoInputs.forEach((dev, idx) => {
+                    const opt = document.createElement('option');
+                    opt.value = dev.deviceId;
+                    opt.textContent = dev.label || `External / Camera ${idx + 1}`;
+                    dashcamDeviceSelect.appendChild(opt);
+                });
+                if (currentVal) dashcamDeviceSelect.value = currentVal;
+            } catch (err) {
+                console.warn('Could not enumerate cameras:', err.message);
+            }
+        }
+
+        function clearActiveVideoSource() {
+            const dashcamVideo = document.getElementById('dashcam-video');
+            const dashcamImg = document.getElementById('dashcam-stream-img');
+            const overlay = document.getElementById('dashcam-overlay');
+            if (dashcamStream) {
+                dashcamStream.getTracks().forEach(t => t.stop());
+                dashcamStream = null;
+            }
+            if (dashcamVideo) {
+                dashcamVideo.srcObject = null;
+                dashcamVideo.removeAttribute('src');
+                dashcamVideo.classList.remove('hidden');
+            }
+            if (dashcamImg) {
+                dashcamImg.src = '';
+                dashcamImg.classList.add('hidden');
+            }
+            if (dashcamFileObjectUrl) {
+                URL.revokeObjectURL(dashcamFileObjectUrl);
+                dashcamFileObjectUrl = null;
+            }
+            if (overlay) {
+                const oCtx = overlay.getContext('2d');
+                oCtx?.clearRect(0, 0, overlay.width, overlay.height);
+            }
+        }
+
+        async function startCameraSource(deviceId = '') {
+            clearActiveVideoSource();
+            activeDashcamMode = 'camera';
+            const dashcamVideo = document.getElementById('dashcam-video');
+            if (!dashcamVideo) return;
+
+            const constraints = deviceId
+                ? { video: { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }
+                : { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false };
+
+            try {
+                dashcamStream = await navigator.mediaDevices.getUserMedia(constraints);
+                dashcamVideo.srcObject = dashcamStream;
+                await dashcamVideo.play().catch(e => console.warn("Video play error:", e));
+                await populateVideoDevices();
+            } catch (e1) {
+                console.warn("Camera access fallback:", e1);
+                try {
+                    dashcamStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+                    dashcamVideo.srcObject = dashcamStream;
+                    await dashcamVideo.play().catch(e => console.warn("Video play error:", e));
+                    await populateVideoDevices();
+                } catch (e2) {
+                    console.warn("Camera access denied:", e2);
+                    showDashcamToast("Camera unavailable. Switch Video Source to Stream URL or Video File.", 3500);
+                }
+            }
+        }
+
+        function startExternalStreamSource(rawUrl) {
+            const url = (rawUrl || '').trim();
+            if (!url) {
+                showDashcamToast("Enter an rtsp://, http:// MJPEG, or .m3u8 stream URL.", 3000);
+                return;
+            }
+            clearActiveVideoSource();
+            const dashcamVideo = document.getElementById('dashcam-video');
+            const dashcamImg = document.getElementById('dashcam-stream-img');
+
+            // Use local /api/stream-proxy for RTSP or HTTP MJPEG streams so canvas pixels aren't CORS-tainted
+            if (/^rtsp:\/\//i.test(url) || !url.toLowerCase().includes('.m3u8')) {
+                activeDashcamMode = 'stream-img';
+                dashcamVideo.classList.add('hidden');
+                dashcamImg.classList.remove('hidden');
+                dashcamImg.src = `/api/stream-proxy?url=${encodeURIComponent(url)}`;
+                showDashcamToast("Connecting to external dashcam stream...", 2500);
+            } else {
+                activeDashcamMode = 'stream-video';
+                dashcamImg.classList.add('hidden');
+                dashcamVideo.classList.remove('hidden');
+                dashcamVideo.crossOrigin = 'anonymous';
+                dashcamVideo.src = url;
+                dashcamVideo.play().catch(e => showDashcamToast("HLS/Video stream failed to play.", 3000));
+            }
+        }
+
+        function startVideoFileSource(file) {
+            if (!file) return;
+            clearActiveVideoSource();
+            activeDashcamMode = 'file';
+            const dashcamVideo = document.getElementById('dashcam-video');
+            dashcamFileObjectUrl = URL.createObjectURL(file);
+            dashcamVideo.loop = true;
+            dashcamVideo.src = dashcamFileObjectUrl;
+            dashcamVideo.play().catch(e => console.warn("File video play error:", e));
+            showDashcamToast(`Scanning recorded dashcam video: ${file.name}`, 3000);
+        }
+
+        async function updateDashcamModelBadge() {
+            const badge = document.getElementById('dashcam-model-badge');
+            if (!badge || !window.HazardDetector) return;
+            const ready = await window.HazardDetector.initHazardModel();
+            if (ready) {
+                badge.textContent = 'ONNX: 2-Class Ready';
+                badge.className = 'px-2.5 py-1 rounded-full bg-emerald-900/90 border border-emerald-400/50 text-[10px] font-mono font-bold text-emerald-300';
+            } else {
+                badge.textContent = 'ONNX: Not Trained Yet (Manual/Fallback)';
+                badge.className = 'px-2.5 py-1 rounded-full bg-amber-900/90 border border-amber-400/50 text-[10px] font-mono font-bold text-amber-300';
+            }
+        }
 
         async function startDashcamMode() {
             const dashcamModal = document.getElementById('dashcam-modal');
-            const dashcamVideo = document.getElementById('dashcam-video');
-            if (!dashcamModal || !dashcamVideo) return;
-            
+            if (!dashcamModal) return;
             dashcamModal.classList.remove('hidden');
 
             dashcamSeconds = 0;
@@ -1542,7 +1758,6 @@
             document.getElementById('dashcam-hazards-count').textContent = '0';
             document.getElementById('dashcam-timer').textContent = '00:00';
 
-            // Start drive duration timer
             if (dashcamTimerId) clearInterval(dashcamTimerId);
             dashcamTimerId = setInterval(() => {
                 dashcamSeconds++;
@@ -1551,89 +1766,60 @@
                 document.getElementById('dashcam-timer').textContent = `${mins}:${secs}`;
             }, 1000);
 
-            // Access phone camera (environment-facing for road windshield mounting)
-            try {
-                dashcamStream = await navigator.mediaDevices.getUserMedia({
-                    video: {
-                        facingMode: { ideal: 'environment' },
-                        width: { ideal: 1280 },
-                        height: { ideal: 720 }
-                    },
-                    audio: false
-                });
-                dashcamVideo.srcObject = dashcamStream;
-                await dashcamVideo.play().catch(e => console.warn("Video play error:", e));
-            } catch (e1) {
-                console.warn("Direct back camera access fallback:", e1);
-                try {
-                    dashcamStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-                    dashcamVideo.srcObject = dashcamStream;
-                    await dashcamVideo.play().catch(e => console.warn("Video play error:", e));
-                } catch (e2) {
-                    console.warn("Camera access denied:", e2);
-                    showDashcamToast("Camera preview unavailable on this device. Manual frame evaluation active.");
-                }
-            }
+            updateDashcamModelBadge();
+            await startCameraSource(dashcamDeviceSelect?.value || '');
 
-            // Start continuous automated evaluation (every 3.5 seconds)
+            // Run local ONNX inference every 1.2 seconds (fast, free, zero network until hazard detected)
             if (dashcamIntervalId) clearInterval(dashcamIntervalId);
-            dashcamIntervalId = setInterval(captureAndAnalyzeDashcamFrame, 3500);
+            dashcamIntervalId = setInterval(() => captureAndAnalyzeDashcamFrame(false), 1200);
         }
 
-        async function captureAndAnalyzeDashcamFrame(isManual = false) {
-            if (isDashcamScanning && !isManual) return;
-            const dashcamVideo = document.getElementById('dashcam-video');
-            const dashcamCanvas = document.getElementById('dashcam-canvas');
-            if (!dashcamVideo || !dashcamCanvas) return;
-
-            // Wait if video element hasn't loaded video stream dimensions
-            if (dashcamVideo.videoWidth === 0 || dashcamVideo.videoHeight === 0) {
-                return;
+        function getActiveDashcamSourceElement() {
+            if (activeDashcamMode === 'stream-img') {
+                const img = document.getElementById('dashcam-stream-img');
+                if (img && img.complete && img.naturalWidth > 0) {
+                    return { el: img, width: img.naturalWidth, height: img.naturalHeight };
+                }
+                return null;
             }
-
-            isDashcamScanning = true;
-            dashcamFramesCount++;
-            const framesEl = document.getElementById('dashcam-frames-count');
-            if (framesEl) framesEl.textContent = dashcamFramesCount;
-
-            if (isManual) {
-                showDashcamToast("Analyzing road frame with dual Roboflow + Gemini AI...", 3000);
+            const video = document.getElementById('dashcam-video');
+            if (video && video.videoWidth > 0 && video.videoHeight > 0) {
+                return { el: video, width: video.videoWidth, height: video.videoHeight };
             }
+            return null;
+        }
+
+        let isUploadingDashcamReport = false;
+
+        async function submitDashcamHazardInBackground({ frameBase64, loc, isManual, detections, hazardCategory, targetWidth, targetHeight }) {
+            if (isUploadingDashcamReport && !isManual) return;
+            isUploadingDashcamReport = true;
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 10000);
 
             try {
-                // Scale resolution to optimal 640px max width for ultra-fast low-latency upload
-                const maxDim = 640;
-                let targetWidth = dashcamVideo.videoWidth;
-                let targetHeight = dashcamVideo.videoHeight;
-                if (targetWidth > maxDim) {
-                    targetHeight = Math.round((targetHeight * maxDim) / targetWidth);
-                    targetWidth = maxDim;
-                }
-                dashcamCanvas.width = targetWidth;
-                dashcamCanvas.height = targetHeight;
-                const ctx = dashcamCanvas.getContext('2d');
-                ctx.drawImage(dashcamVideo, 0, 0, targetWidth, targetHeight);
-
-                const frameBase64 = dashcamCanvas.toDataURL('image/jpeg', 0.7).split(',')[1];
-                const loc = currentLocation || { latitude: 26.9124, longitude: 75.7873, address: 'Jaipur Roadway' };
-
                 const res = await fetch('/api/submitReport', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
+                    signal: controller.signal,
                     body: JSON.stringify({
                         image: frameBase64,
                         location: loc,
                         forceSubmit: isManual,
-                        source: isManual ? 'dashcam_manual' : 'dashcam_auto'
+                        source: isManual ? 'dashcam_manual' : 'dashcam_auto',
+                        detections,
+                        hazardCategory,
+                        imageWidth: targetWidth,
+                        imageHeight: targetHeight
                     })
                 });
                 const data = await res.json();
 
                 const isDetected = res.ok && (
-                    data.annotatedImage || 
-                    data.reportId || 
-                    data.title === "Report Submitted!" || 
-                    data.title === "Report Confirmed!" || 
+                    data.annotatedImage ||
+                    data.reportId ||
+                    data.title === "Report Submitted!" ||
+                    data.title === "Report Confirmed!" ||
                     (data.assessment && data.assessment.severity > 0)
                 );
 
@@ -1642,20 +1828,106 @@
                     const hazardsEl = document.getElementById('dashcam-hazards-count');
                     if (hazardsEl) hazardsEl.textContent = dashcamHazardsCount;
                     playHazardChime();
+                    const isGarbage = (data.hazardCategory || hazardCategory) === 'bulk_garbage';
                     const sev = data.assessment?.severity || '6';
-                    showDashcamToast(`⚠️ HAZARD DETECTED (Severity ${sev}/10) - Logged to Database`, 3500);
+                    if (isGarbage) {
+                        speakHazardWarning('Bulk garbage dump detected and logged to sanitation.');
+                        showDashcamToast(`🗑️ BULK GARBAGE DETECTED (Severity ${sev}/10) - Logged to Sanitation`, 3500);
+                    } else {
+                        speakHazardWarning('Pothole detected and logged.');
+                        showDashcamToast(`⚠️ POTHOLE DETECTED (Severity ${sev}/10) - Logged to Database`, 3500);
+                    }
                     loadMapMarkers();
                 } else if (!res.ok) {
                     console.warn("Dashcam backend error:", data.message);
                     showDashcamToast(`API Notice: ${data.message || 'Server error'}`, 2500);
-                } else if (!isManual) {
-                    showDashcamToast("Scanning: Road surface clear at current GPS", 1500);
-                } else {
+                } else if (isManual) {
                     showDashcamToast(data.message || "Frame analyzed - No active hazard", 2500);
                 }
             } catch (err) {
+                console.warn("Dashcam upload error:", err.message);
+                if (isManual) showDashcamToast("Report upload timed out or failed.", 2500);
+            } finally {
+                clearTimeout(timeoutId);
+                isUploadingDashcamReport = false;
+            }
+        }
+
+        async function captureAndAnalyzeDashcamFrame(isManual = false) {
+            if (isDashcamScanning && !isManual) return;
+            const source = getActiveDashcamSourceElement();
+            const dashcamCanvas = document.getElementById('dashcam-canvas');
+            const overlayCanvas = document.getElementById('dashcam-overlay');
+            if (!source || !dashcamCanvas) return;
+
+            isDashcamScanning = true;
+            dashcamFramesCount++;
+            const framesEl = document.getElementById('dashcam-frames-count');
+            if (framesEl) framesEl.textContent = dashcamFramesCount;
+
+            try {
+                const maxDim = 640;
+                let targetWidth = source.width;
+                let targetHeight = source.height;
+                if (targetWidth > maxDim) {
+                    targetHeight = Math.round((targetHeight * maxDim) / targetWidth);
+                    targetWidth = maxDim;
+                }
+                dashcamCanvas.width = targetWidth;
+                dashcamCanvas.height = targetHeight;
+                const ctx = dashcamCanvas.getContext('2d');
+                ctx.drawImage(source.el, 0, 0, targetWidth, targetHeight);
+
+                // 1. Run local free 2-class ONNX inference (pothole + bulk_garbage)
+                let modelReady = false;
+                let detections = [];
+                if (window.HazardDetector) {
+                    const localRes = await window.HazardDetector.detectHazards(dashcamCanvas, targetWidth, targetHeight);
+                    modelReady = localRes.modelReady;
+                    detections = localRes.detections || [];
+                    window.HazardDetector.drawDetectionsOverlay(overlayCanvas, detections, targetWidth, targetHeight);
+                }
+
+                // If local ONNX model is active and nothing was detected on auto-scan, skip network upload completely!
+                if (modelReady && detections.length === 0 && !isManual) {
+                    return;
+                }
+
+                // Determine primary detected category & apply cooldown per category so we don't spam backend
+                let hazardCategory = 'pothole';
+                if (detections.length > 0) {
+                    const top = [...detections].sort((a, b) => b.confidence - a.confidence)[0];
+                    hazardCategory = top.class;
+                    const now = Date.now();
+                    if (!isManual && (now - (lastReportTimestamps[hazardCategory] || 0) < DASHCAM_REPORT_COOLDOWN_MS)) {
+                        return;
+                    }
+                    lastReportTimestamps[hazardCategory] = now;
+                } else if (!isManual) {
+                    // Fallback throttling when model isn't loaded yet (every ~3.6s)
+                    if (dashcamFramesCount % 3 !== 0) return;
+                }
+
+                if (isManual) {
+                    showDashcamToast("Scanning frame with 2-class Road Hazard Vision...", 2500);
+                }
+
+                const frameBase64 = dashcamCanvas.toDataURL('image/jpeg', 0.7).split(',')[1];
+                const loc = currentLocation || { latitude: 26.9124, longitude: 75.7873, address: 'Jaipur Roadway' };
+
+                // Fire upload in background so live ONNX frame scanning NEVER freezes or stops
+                submitDashcamHazardInBackground({
+                    frameBase64,
+                    loc,
+                    isManual,
+                    detections,
+                    hazardCategory,
+                    targetWidth,
+                    targetHeight
+                });
+            } catch (err) {
                 console.warn("Dashcam frame analysis error:", err);
-                if (isManual) showDashcamToast("Network error submitting dashcam frame.", 2500);
+                if (isManual) showDashcamToast("Error analyzing dashcam frame.", 2500);
             } finally {
                 isDashcamScanning = false;
             }
@@ -1673,19 +1945,25 @@
 
         function stopDashcamMode() {
             const dashcamModal = document.getElementById('dashcam-modal');
-            const dashcamVideo = document.getElementById('dashcam-video');
             if (dashcamModal) dashcamModal.classList.add('hidden');
-            if (dashcamStream) {
-                dashcamStream.getTracks().forEach(t => t.stop());
-                dashcamStream = null;
-            }
-            if (dashcamVideo) dashcamVideo.srcObject = null;
+            clearActiveVideoSource();
             if (dashcamIntervalId) clearInterval(dashcamIntervalId);
             if (dashcamTimerId) clearInterval(dashcamTimerId);
             dashcamIntervalId = null;
             dashcamTimerId = null;
             loadMapMarkers();
         }
+
+        dashcamSourceType?.addEventListener('change', (e) => {
+            const mode = e.target.value;
+            dashcamDeviceSelect?.classList.toggle('hidden', mode !== 'camera');
+            dashcamStreamControls?.classList.toggle('hidden', mode !== 'stream');
+            dashcamFileControls?.classList.toggle('hidden', mode !== 'file');
+            if (mode === 'camera') startCameraSource(dashcamDeviceSelect?.value || '');
+        });
+        dashcamDeviceSelect?.addEventListener('change', (e) => startCameraSource(e.target.value));
+        btnDashcamConnectStream?.addEventListener('click', () => startExternalStreamSource(dashcamStreamUrlInput?.value));
+        dashcamFileInput?.addEventListener('change', (e) => startVideoFileSource(e.target.files?.[0]));
 
         btnOpenDashcam?.addEventListener('click', startDashcamMode);
         btnCloseDashcam?.addEventListener('click', stopDashcamMode);

@@ -1,8 +1,9 @@
-const CACHE_NAME = 'geopothole-cache-v4';
+const CACHE_NAME = 'geopothole-cache-v5';
 const ASSETS_TO_CACHE = [
   '/manifest.json',
   '/icon-192.png',
-  '/icon-512.png'
+  '/icon-512.png',
+  '/js/hazard-detector.js'
 ];
 
 // Install Event: Activate immediately

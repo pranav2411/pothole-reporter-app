@@ -1,46 +1,43 @@
 // --- IMPORTS ---
-import { Resend } from 'resend';
+import nodemailer from 'nodemailer';
 
-// The default export is what Vercel will run when this endpoint is called.
 export default async function handler(request, response) {
-    // --- SECURITY & SETUP ---
-    // On Vercel, the handler takes (request, response) objects.
-    // We only want to accept POST requests for this function.
     if (request.method !== 'POST') {
         return response.status(405).json({ message: 'Method Not Allowed' });
     }
-    
-    const resendApiKey = process.env.RESEND_API_KEY;
-    if (!resendApiKey) {
-        console.error('RESEND_API_KEY environment variable not set.');
-        return response.status(500).json({ message: 'Server configuration error: Missing API key.' });
+
+    const gmailUser = process.env.GMAIL_USER;
+    const gmailPass = process.env.GMAIL_APP_PASSWORD;
+
+    if (!gmailUser || !gmailPass) {
+        console.error('GMAIL_USER or GMAIL_APP_PASSWORD environment variable not set.');
+        return response.status(500).json({ message: 'Server configuration error: Missing Gmail SMTP credentials.' });
     }
-    const resend = new Resend(resendApiKey);
-    const EMAIL_FROM = 'onboarding@resend.dev';
 
-    // --- DATA PARSING ---
-    // The data sent from the frontend is in the 'body' of the request.
     const { to, subject, html } = request.body;
-
-    // Basic validation to ensure we have the data we need.
     if (!to || !subject || !html) {
         return response.status(400).json({ message: 'Missing required email fields (to, subject, or html).' });
     }
 
-    // --- EMAIL SENDING ---
     try {
-        const data = await resend.emails.send({
-            from: EMAIL_FROM,
-            to: to,
-            subject: subject,
-            html: html,
+        const transporter = nodemailer.createTransport({
+            service: 'gmail',
+            auth: {
+                user: gmailUser,
+                pass: gmailPass
+            }
         });
 
-        // If the email sends successfully, return a success message.
-        return response.status(200).json({ message: 'Email sent successfully!', data });
+        const info = await transporter.sendMail({
+            from: `"GeoPothole AI Dispatch" <${gmailUser}>`,
+            to,
+            subject,
+            html
+        });
+
+        return response.status(200).json({ message: 'Email sent successfully via Gmail SMTP!', messageId: info.messageId });
     } catch (error) {
-        // If there's an error sending the email, log it and return an error message.
-        console.error('Error sending email via Resend:', error);
+        console.error('Error sending email via Gmail SMTP:', error);
         return response.status(500).json({ message: 'Failed to send email.', error: error.message });
     }
 }

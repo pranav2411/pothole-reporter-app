@@ -9,9 +9,8 @@ try {
 import { initializeApp, cert, getApps } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { geohashQueryBounds, geohashForLocation } from 'geofire-common';
-import { GoogleGenerativeAI } from '@google/generative-ai';
 import axios from 'axios';
-import { Resend } from 'resend';
+import nodemailer from 'nodemailer';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 
 // --- VERCEL SERVERLESS CONFIGURATION ---
@@ -24,20 +23,23 @@ export const config = {
 };
 
 // --- CONFIGURATION & ENV SETUP ---
-const ROBOFLOW_API_KEY = process.env.ROBOFLOW_API_KEY;
-const WEATHER_API_KEY = process.env.WEATHER_API_KEY;
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
-const RESEND_API_KEY = process.env.RESEND_API_KEY;
+const GMAIL_USER = process.env.GMAIL_USER;
+const GMAIL_APP_PASSWORD = process.env.GMAIL_APP_PASSWORD;
+const MUNICIPAL_EMAIL = process.env.MUNICIPAL_EMAIL || GMAIL_USER || 'pranavkh2411@gmail.com';
+const SANITATION_EMAIL = process.env.SANITATION_EMAIL || MUNICIPAL_EMAIL;
+const DISCORD_WEBHOOK_URL = process.env.DISCORD_WEBHOOK_URL;
+const DISCORD_SANITATION_WEBHOOK_URL = process.env.DISCORD_SANITATION_WEBHOOK_URL || DISCORD_WEBHOOK_URL;
 const DUPLICATE_CHECK_RADIUS_METERS = 20;
 
-// Log missing optional env vars gracefully
 if (!process.env.FIREBASE_SERVICE_ACCOUNT_KEY) {
     console.error('FIREBASE_SERVICE_ACCOUNT_KEY is missing from environment.');
 }
-if (!ROBOFLOW_API_KEY) console.warn('ROBOFLOW_API_KEY not configured. Roboflow inference disabled.');
-if (!GEMINI_API_KEY) console.warn('GEMINI_API_KEY not configured. Gemini AI assessment disabled.');
-if (!WEATHER_API_KEY) console.warn('WEATHER_API_KEY not configured. Weather enrichment disabled.');
-if (!RESEND_API_KEY) console.warn('RESEND_API_KEY not configured. Email notifications disabled.');
+if (!GMAIL_USER || !GMAIL_APP_PASSWORD) {
+    console.warn('GMAIL_USER / GMAIL_APP_PASSWORD not configured. Gmail SMTP notifications disabled.');
+}
+if (!DISCORD_WEBHOOK_URL) {
+    console.warn('DISCORD_WEBHOOK_URL not configured. Discord alerts disabled.');
+}
 
 // --- INITIALIZATION ---
 let db = null;
@@ -65,8 +67,12 @@ try {
     console.error('Failed to initialize Firebase Admin SDK:', e.message);
 }
 
-const genAI = GEMINI_API_KEY ? new GoogleGenerativeAI(GEMINI_API_KEY) : null;
-const resend = RESEND_API_KEY ? new Resend(RESEND_API_KEY) : null;
+const mailTransporter = (GMAIL_USER && GMAIL_APP_PASSWORD)
+    ? nodemailer.createTransport({
+        service: 'gmail',
+        auth: { user: GMAIL_USER, pass: GMAIL_APP_PASSWORD }
+    })
+    : null;
 
 // --- MAIN HANDLER FUNCTION ---
 export default async function handler(request, response) {
@@ -75,69 +81,53 @@ export default async function handler(request, response) {
     }
 
     if (!db) {
-        return response.status(500).json({ 
-            message: 'Server configuration error: Database not initialized. Please ensure FIREBASE_SERVICE_ACCOUNT_KEY is configured.' 
+        return response.status(500).json({
+            message: 'Server configuration error: Database not initialized. Please ensure FIREBASE_SERVICE_ACCOUNT_KEY is configured.'
         });
     }
 
     try {
-        const { image, location, forceSubmit, source } = request.body;
+        const {
+            image,
+            location,
+            forceSubmit,
+            source,
+            hazardCategory: requestedCategory,
+            detections: clientDetections,
+            assessment: clientAssessment,
+            imageWidth,
+            imageHeight
+        } = request.body;
+
         if (!image || !location) {
             return response.status(400).json({ message: 'Missing image or location data.' });
         }
 
         console.log('[submitReport] Processing image for location:', location.address || location.latitude, 'source:', source);
 
-        // 1. Primary Object Detection via Roboflow (using sensitive 20% confidence threshold for road video)
-        let roboflowResult = null;
-        if (ROBOFLOW_API_KEY) {
-            roboflowResult = await detectPothole(image);
-        }
-
-        let hasRoboflowDetections = Boolean(
-            roboflowResult && 
-            roboflowResult.predictions && 
-            roboflowResult.predictions.length > 0
-        );
-
-        let annotatedImage = null;
-        let aiAssessment = null;
-
-        if (hasRoboflowDetections) {
-            annotatedImage = await annotateImage(image, roboflowResult.predictions);
-        }
-
-        // 2. Secondary Multimodal Analysis via Gemini (if Roboflow had 0 predictions, or to assess severity)
-        if (!hasRoboflowDetections && !forceSubmit && source !== 'dashcam_manual') {
-            // Check with Gemini Vision to see if road damage/pothole is present
-            aiAssessment = await getAIAssessment(image);
-            if (aiAssessment && aiAssessment.hasPothole) {
-                annotatedImage = image; // Detected via Gemini AI Vision
-            }
-        }
-
-        // 3. Final Decision
-        const isHazardDetected = Boolean(
-            hasRoboflowDetections || 
-            (aiAssessment && aiAssessment.hasPothole) || 
-            forceSubmit || 
-            source === 'dashcam_manual'
-        );
+        const detections = Array.isArray(clientDetections) ? clientDetections : [];
+        const hasDetections = detections.length > 0;
+        const isHazardDetected = Boolean(hasDetections || forceSubmit || source === 'dashcam_manual');
 
         if (!isHazardDetected) {
-            return response.status(200).json({ 
-                title: "No Pothole Detected",
-                message: "Our initial AI analysis did not detect an active pothole. If you observe road damage, please position camera directly toward defect or report directly."
+            return response.status(200).json({
+                title: "No Hazard Detected",
+                message: "Our local ONNX vision model did not detect an active pothole or bulk garbage pile. If you observe a hazard, submit manually."
             });
         }
 
-        if (!annotatedImage) {
-            annotatedImage = image;
+        const hazardCategory = resolveHazardCategory(requestedCategory, detections);
+
+        let annotatedImage = image;
+        if (hasDetections) {
+            annotatedImage = await annotateImage(image, detections);
         }
 
-        // 4. Duplicate Check
+        const computed = computeAssessment(detections, hazardCategory, imageWidth, imageHeight, clientAssessment);
+
+        // Category-aware Duplicate Check (20m radius, same hazardCategory)
         if (location.latitude && location.longitude) {
-            const duplicateReport = await findDuplicateReport(location.latitude, location.longitude);
+            const duplicateReport = await findDuplicateReport(location.latitude, location.longitude, hazardCategory);
             if (duplicateReport) {
                 const reportRef = db.collection('reports').doc(duplicateReport.id);
                 const updatedConfirmations = (duplicateReport.confirmations || 1) + 1;
@@ -145,48 +135,28 @@ export default async function handler(request, response) {
                     confirmations: updatedConfirmations,
                     lastConfirmedAt: new Date()
                 });
-                
-                const updatedReportDetails = { ...duplicateReport, confirmations: updatedConfirmations };
-                // Send email in background if configured
-                sendEmailReport(updatedReportDetails, annotatedImage, image).catch(err => {
-                    console.error("Duplicate confirmation email error:", err.message);
-                });
 
+                const updatedReportDetails = { ...duplicateReport, confirmations: updatedConfirmations };
+                dispatchAlerts(updatedReportDetails, annotatedImage, image);
+
+                const hazardWord = hazardCategory === 'bulk_garbage' ? 'bulk garbage dump' : 'pothole';
                 return response.status(200).json({
                     title: "Report Confirmed!",
-                    message: "Thanks for confirming! This pothole has already been reported. We've added your verification vote.",
-                    annotatedImage: annotatedImage,
+                    message: `Thanks for confirming! This ${hazardWord} has already been reported. We've added your verification vote.`,
+                    annotatedImage,
+                    hazardCategory,
                     assessment: {
-                        severity: duplicateReport.severity || 6,
-                        potholeType: duplicateReport.potholeType || 'Road Surface Defect',
-                        estimatedCost: duplicateReport.estimatedCost || '4,500 INR'
+                        severity: duplicateReport.severity || computed.severity,
+                        potholeType: duplicateReport.potholeType || computed.potholeType,
+                        estimatedCost: duplicateReport.estimatedCost || computed.estimatedCost
                     },
                     reportId: duplicateReport.id
                 });
             }
         }
 
-        // 5. Gather AI Assessment & Weather
-        if (!aiAssessment) {
-            const [assessmentRes, weatherRes] = await Promise.all([
-                getAIAssessment(image),
-                getWeather(location.latitude, location.longitude)
-            ]);
-            aiAssessment = assessmentRes;
-            var weather = weatherRes;
-        } else {
-            var weather = await getWeather(location.latitude, location.longitude);
-        }
-
-        const safeSeverity = (aiAssessment && aiAssessment.severity != null && !isNaN(parseFloat(aiAssessment.severity)))
-            ? parseFloat(aiAssessment.severity)
-            : 6;
-        const safePotholeType = (aiAssessment && aiAssessment.potholeType)
-            ? aiAssessment.potholeType
-            : (hasRoboflowDetections ? "Deep Road Pothole" : "Road Surface Defect");
-        const safeEstimatedCost = (aiAssessment && aiAssessment.estimatedCost)
-            ? aiAssessment.estimatedCost
-            : "4,500 INR";
+        // Keyless Open-Meteo Weather Enrichment & Firestore Save
+        const weather = await getWeather(location.latitude, location.longitude);
 
         const newReport = {
             address: location.address || (location.latitude ? `Lat: ${location.latitude.toFixed(4)}, Lon: ${location.longitude.toFixed(4)}` : 'Jaipur Roadway'),
@@ -199,30 +169,28 @@ export default async function handler(request, response) {
             createdAt: new Date(),
             lastConfirmedAt: new Date(),
             weather: weather || "Clear (28°C)",
-            severity: safeSeverity,
-            estimatedCost: safeEstimatedCost,
-            potholeType: safePotholeType,
+            hazardCategory,
+            severity: computed.severity,
+            estimatedCost: computed.estimatedCost,
+            potholeType: computed.potholeType,
+            detectionsCount: detections.length,
             source: source || 'citizen'
         };
 
         const docRef = await db.collection('reports').add(newReport);
         newReport.id = docRef.id;
-        console.log('[submitReport] Report added to Firestore with ID:', newReport.id);
+        console.log('[submitReport] Report added to Firestore:', newReport.id, 'category:', hazardCategory);
 
-        // Send email notification in background without blocking response
-        sendEmailReport(newReport, annotatedImage, image).catch(err => {
-            console.error("Background email report error:", err.message);
-        });
+        dispatchAlerts(newReport, annotatedImage, image);
 
         return response.status(200).json({
             title: "Report Submitted!",
-            message: "Thank you! Your report has been submitted with our advanced AI analysis.",
-            annotatedImage: annotatedImage,
-            assessment: {
-                severity: safeSeverity,
-                potholeType: safePotholeType,
-                estimatedCost: safeEstimatedCost
-            },
+            message: hazardCategory === 'bulk_garbage'
+                ? "Bulk garbage dump detected and dispatched to municipal sanitation."
+                : "Road hazard detected and dispatched to road maintenance.",
+            annotatedImage,
+            hazardCategory,
+            assessment: computed,
             reportId: newReport.id
         });
 
@@ -233,96 +201,178 @@ export default async function handler(request, response) {
 }
 
 // --- HELPER FUNCTIONS ---
+function dispatchAlerts(reportDetails, annotatedImageBase64, originalImageBase64) {
+    sendEmailReport(reportDetails, annotatedImageBase64, originalImageBase64).catch(err => {
+        console.error("Background Gmail SMTP error:", err.message);
+    });
+    sendDiscordAlert(reportDetails, annotatedImageBase64).catch(err => {
+        console.error("Background Discord webhook error:", err.message);
+    });
+}
+
+function resolveHazardCategory(requestedCategory, detections) {
+    if (requestedCategory === 'bulk_garbage' || requestedCategory === 'pothole') {
+        return requestedCategory;
+    }
+    if (detections.length > 0) {
+        const top = [...detections].sort((a, b) => (b.confidence || 0) - (a.confidence || 0))[0];
+        if (top.class === 'bulk_garbage') return 'bulk_garbage';
+    }
+    return 'pothole';
+}
+
+function computeAssessment(detections, hazardCategory, imgW = 640, imgH = 480, clientAssessment = null) {
+    if (clientAssessment && clientAssessment.severity != null && !isNaN(parseFloat(clientAssessment.severity))) {
+        return {
+            severity: Math.min(10, Math.max(1, parseFloat(clientAssessment.severity))),
+            potholeType: clientAssessment.potholeType || (hazardCategory === 'bulk_garbage' ? 'Bulk Garbage Dump' : 'Road Surface Defect'),
+            estimatedCost: clientAssessment.estimatedCost || (hazardCategory === 'bulk_garbage' ? '1,500 INR' : '4,500 INR')
+        };
+    }
+
+    const frameArea = Math.max(1, (imgW || 640) * (imgH || 480));
+    let maxConf = 0.6;
+    let totalAreaRatio = 0;
+
+    for (const d of detections) {
+        if ((d.confidence || 0) > maxConf) maxConf = d.confidence;
+        const boxArea = (d.width || 80) * (d.height || 60);
+        totalAreaRatio += boxArea / frameArea;
+    }
+
+    let severity = 5.5;
+    if (detections.length > 0) {
+        const areaScore = Math.min(4.0, totalAreaRatio * 18);
+        const confScore = maxConf * 3.5;
+        const countBonus = Math.min(1.5, (detections.length - 1) * 0.6);
+        severity = Math.round(Math.min(10, Math.max(2, 1.5 + areaScore + confScore + countBonus)) * 10) / 10;
+    }
+
+    if (hazardCategory === 'bulk_garbage') {
+        return {
+            severity,
+            potholeType: severity >= 7 ? 'Large Bulk Garbage Dump' : 'Roadside Garbage Pile',
+            estimatedCost: severity >= 7 ? '2,500 INR' : '1,500 INR'
+        };
+    }
+
+    return {
+        severity,
+        potholeType: severity >= 7 ? 'Deep Road Pothole' : 'Road Surface Defect',
+        estimatedCost: severity >= 7 ? '6,500 INR' : '4,500 INR'
+    };
+}
+
 async function sendEmailReport(reportDetails, annotatedImageBase64, originalImageBase64) {
-    if (!resend) {
-        console.log('Resend not configured. Skipping email dispatch.');
+    if (!mailTransporter) {
+        console.log('Gmail SMTP not configured. Skipping email dispatch.');
         return;
     }
 
-    const { address, severity, estimatedCost, potholeType, confirmations, latitude, longitude } = reportDetails;
+    const { address, severity, estimatedCost, potholeType, confirmations, latitude, longitude, hazardCategory } = reportDetails;
+    const isGarbage = hazardCategory === 'bulk_garbage';
     const isUpdate = (confirmations || 1) > 1;
     const googleMapsLink = (latitude && longitude) ? `https://www.google.com/maps?q=${latitude},${longitude}` : null;
 
-    let aiAnalysisHtml = '';
-    if (severity != null && potholeType != null && estimatedCost != null) {
-        aiAnalysisHtml = `
-            <h2>AI-Powered Damage Assessment:</h2>
-            <ul>
-                <li><strong>Severity Score:</strong> ${severity}/10</li>
-                <li><strong>Pothole Type:</strong> ${potholeType}</li>
-                <li><strong>Estimated Repair Cost:</strong> ${estimatedCost}</li>
-            </ul>
-        `;
-    } else {
-        aiAnalysisHtml = `
-            <h2>AI-Powered Damage Assessment:</h2>
-            <p>Advanced AI analysis completed with standard severity scoring.</p>
-        `;
-    }
+    const categoryLabel = isGarbage ? 'Bulk Garbage Dump' : 'Road Pothole';
+    const departmentLabel = isGarbage ? 'Municipal Sanitation & Waste Dispatch' : 'GeoPothole AI Municipal Dispatch';
+    const targetEmail = isGarbage ? SANITATION_EMAIL : MUNICIPAL_EMAIL;
 
-    const subject = isUpdate 
-        ? `Pothole Report Confirmed: ${address || 'New Report'}` 
-        : `New Pothole Report Submitted: ${address || 'New Report'}`;
+    const subject = isUpdate
+        ? `${categoryLabel} Confirmed: ${address || 'New Report'}`
+        : `New ${categoryLabel} Reported: ${address || 'New Report'}`;
 
     const htmlBody = `
         <div style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
-            <h1>${isUpdate ? 'Pothole Confirmation Update' : 'New Pothole Report Submitted'}</h1>
-            <p>A road defect report has been filed and requires municipal inspection.</p>
+            <h1>${isUpdate ? `${categoryLabel} Confirmation Update` : `New ${categoryLabel} Report`}</h1>
+            <p>${isGarbage
+                ? 'A roadside bulk garbage pile has been detected and requires sanitation crew clearance.'
+                : 'A road defect report has been filed and requires municipal inspection.'}</p>
             <h2>Report Details:</h2>
             <ul>
+                <li><strong>Hazard Category:</strong> ${categoryLabel}</li>
                 <li><strong>Location:</strong> ${address || 'Address not available'}</li>
                 ${googleMapsLink ? `<li><strong>Map Link:</strong> <a href="${googleMapsLink}">View on Google Maps</a></li>` : ''}
                 <li><strong>Total Confirmations:</strong> ${confirmations}</li>
             </ul>
-            ${aiAnalysisHtml}
-            <p>The original uploaded image and an AI-annotated version are attached to this email for visual confirmation.</p>
+            <h2>Automated Vision Assessment:</h2>
+            <ul>
+                <li><strong>Severity Score:</strong> ${severity}/10</li>
+                <li><strong>Classification:</strong> ${potholeType}</li>
+                <li><strong>Estimated Clearance/Repair Cost:</strong> ${estimatedCost}</li>
+            </ul>
+            <p>The original uploaded image and an AI-annotated version are attached for visual confirmation.</p>
             <hr>
-            <p style="font-size: 0.8em; color: #888;">This is an automated message from GeoPothole AI Municipal Dispatch.</p>
+            <p style="font-size: 0.8em; color: #888;">Automated dispatch from ${departmentLabel}.</p>
         </div>
     `;
 
-    try {
-        await resend.emails.send({
-            from: 'onboarding@resend.dev',
-            to: 'pranavkh2411@gmail.com',
-            subject: subject,
-            html: htmlBody,
-            attachments: [
-                {
-                    filename: 'pothole_image_detected.jpg',
-                    content: Buffer.from(annotatedImageBase64, 'base64'),
-                },
-                {
-                    filename: 'pothole_image_original.jpg',
-                    content: Buffer.from(originalImageBase64, 'base64'),
-                }
-            ],
-        });
-        console.log('Email sent successfully for report at:', address);
-    } catch (error) {
-        console.error('Failed to send email via Resend:', error.message);
-    }
+    await mailTransporter.sendMail({
+        from: `"${departmentLabel}" <${GMAIL_USER}>`,
+        to: targetEmail,
+        subject,
+        html: htmlBody,
+        attachments: [
+            {
+                filename: `${isGarbage ? 'garbage' : 'pothole'}_detected.jpg`,
+                content: Buffer.from(annotatedImageBase64, 'base64'),
+                contentType: 'image/jpeg'
+            },
+            {
+                filename: `${isGarbage ? 'garbage' : 'pothole'}_original.jpg`,
+                content: Buffer.from(originalImageBase64, 'base64'),
+                contentType: 'image/jpeg'
+            }
+        ]
+    });
+    console.log('Gmail SMTP alert sent to', targetEmail, 'for:', address);
 }
 
-async function detectPothole(base64Image) {
-    if (!ROBOFLOW_API_KEY) return { predictions: [] };
-    try {
-        // Use 20% confidence threshold and 30% overlap for robust real-time road defect detection
-        const response = await axios({
-            method: "POST",
-            url: `https://detect.roboflow.com/new-pothole-detection/1?api_key=${ROBOFLOW_API_KEY}&confidence=20&overlap=30`,
-            data: base64Image,
-            headers: { "Content-Type": "application/x-www-form-urlencoded" },
-            timeout: 7000
-        });
-        return response.data;
-    } catch (err) {
-        console.warn("Roboflow detection request failed:", err.message);
-        return { predictions: [] };
+async function sendDiscordAlert(reportDetails, annotatedImageBase64) {
+    const isGarbage = reportDetails.hazardCategory === 'bulk_garbage';
+    const webhookUrl = isGarbage ? DISCORD_SANITATION_WEBHOOK_URL : DISCORD_WEBHOOK_URL;
+    if (!webhookUrl) return;
+
+    const { address, severity, estimatedCost, potholeType, confirmations, latitude, longitude, weather } = reportDetails;
+    const isUpdate = (confirmations || 1) > 1;
+    const googleMapsLink = (latitude && longitude) ? `https://www.google.com/maps?q=${latitude},${longitude}` : null;
+    const titlePrefix = isGarbage ? '🗑️ Bulk Garbage' : '⚠️ Road Pothole';
+
+    const embed = {
+        title: isUpdate ? `${titlePrefix} Confirmed (#${confirmations})` : `${titlePrefix} Detected`,
+        color: isGarbage ? 0xF59E0B : 0xEF4444,
+        fields: [
+            { name: 'Location', value: address || 'Unknown', inline: false },
+            { name: 'Classification', value: potholeType || (isGarbage ? 'Bulk Garbage Dump' : 'Pothole'), inline: true },
+            { name: 'Severity', value: `${severity || 6}/10`, inline: true },
+            { name: 'Est. Cost', value: estimatedCost || 'N/A', inline: true },
+            { name: 'Weather', value: weather || 'N/A', inline: true }
+        ],
+        timestamp: new Date().toISOString()
+    };
+
+    if (googleMapsLink) {
+        embed.url = googleMapsLink;
+        embed.fields.push({ name: 'Map', value: `[Open in Google Maps](${googleMapsLink})`, inline: true });
     }
+
+    const filename = `${isGarbage ? 'garbage' : 'pothole'}_detected.jpg`;
+    embed.image = { url: `attachment://${filename}` };
+
+    const form = new FormData();
+    form.append('payload_json', JSON.stringify({ embeds: [embed] }));
+    const imgBuffer = Buffer.from(annotatedImageBase64, 'base64');
+    form.append('files[0]', new Blob([imgBuffer], { type: 'image/jpeg' }), filename);
+
+    const res = await fetch(webhookUrl, { method: 'POST', body: form });
+    if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        throw new Error(`Discord HTTP ${res.status}: ${errText}`);
+    }
+    console.log('Discord webhook alert sent for:', address);
 }
 
-async function findDuplicateReport(lat, lon) {
+async function findDuplicateReport(lat, lon, hazardCategory = 'pothole') {
     if (!lat || !lon) return null;
     try {
         const radiusInM = DUPLICATE_CHECK_RADIUS_METERS;
@@ -344,10 +394,12 @@ async function findDuplicateReport(lat, lon) {
             });
         });
 
-        const unrepairedDocs = matchingDocs.filter(doc => doc.status !== 'Repaired');
+        const unrepairedSameCategory = matchingDocs.filter(doc =>
+            doc.status !== 'Repaired' && (doc.hazardCategory || 'pothole') === hazardCategory
+        );
 
         const center = { lat, lon };
-        for (const doc of unrepairedDocs) {
+        for (const doc of unrepairedSameCategory) {
             const distanceInKm = haversineDistance(center, { lat: doc.latitude, lon: doc.longitude });
             if (distanceInKm * 1000 <= radiusInM) {
                 return doc;
@@ -359,67 +411,29 @@ async function findDuplicateReport(lat, lon) {
     return null;
 }
 
-async function getAIAssessment(base64Image) {
-    if (!genAI) {
-        return { hasPothole: false, severity: 6, potholeType: "Road Surface Defect", estimatedCost: "4,500 INR" };
-    }
-
-    const prompt = `Analyze this image of a road surface.
-Determine whether there is a pothole, asphalt fissure, or road hazard present.
-Provide a clean JSON response with exactly these keys:
-{
-  "hasPothole": true,
-  "severity": 6.5,
-  "potholeType": "Pothole",
-  "estimatedCost": "4,500 INR"
-}
-If NO road damage or pothole is visible, set "hasPothole": false and "severity": 0.
-Your response MUST BE ONLY the valid JSON object, nothing else.`;
-
-    // Try available Gemini flash models with fallback
-    const candidateModels = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.8-flash"];
-    const imagePart = { inlineData: { data: base64Image, mimeType: 'image/jpeg' } };
-
-    for (const modelName of candidateModels) {
-        try {
-            const model = genAI.getGenerativeModel({ model: modelName });
-            
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 4000);
-
-            const result = await model.generateContent([prompt, imagePart], { signal: controller.signal });
-            clearTimeout(timeoutId);
-
-            if (!result.response || !result.response.text) continue;
-
-            const text = result.response.text();
-            const jsonMatch = text.match(/\{[\s\S]*\}/);
-            if (!jsonMatch) continue;
-
-            const parsed = JSON.parse(jsonMatch[0]);
-            return {
-                hasPothole: parsed.hasPothole !== false && (parsed.hasPothole === true || (parsed.severity && parsed.severity > 0)),
-                severity: parsed.severity || 6,
-                potholeType: parsed.potholeType || "Road Defect",
-                estimatedCost: parsed.estimatedCost || "4,500 INR"
-            };
-        } catch (e) {
-            console.warn(`Gemini model ${modelName} attempt error:`, e.message);
-        }
-    }
-
-    // Default graceful fallback if all Gemini attempts timed out
-    return { hasPothole: false, severity: 6, potholeType: "Road Surface Defect", estimatedCost: "4,500 INR" };
+function mapWeatherCode(code) {
+    if (code === 0) return 'Clear';
+    if (code <= 3) return 'Cloudy';
+    if (code === 45 || code === 48) return 'Fog';
+    if (code >= 51 && code <= 67) return 'Rain';
+    if (code >= 71 && code <= 77) return 'Snow';
+    if (code >= 80 && code <= 82) return 'Showers';
+    if (code >= 95) return 'Thunderstorm';
+    return 'Clear';
 }
 
 async function getWeather(lat, lon) {
-    if (!lat || !lon || !WEATHER_API_KEY) return "Clear (28°C)";
+    if (!lat || !lon) return "Clear (28°C)";
     try {
-        const url = `https://api.openweathermap.org/data/2.5/weather?lat=${lat}&lon=${lon}&appid=${WEATHER_API_KEY}&units=metric`;
+        const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current_weather=true`;
         const response = await axios.get(url, { timeout: 4000 });
-        return `${response.data.weather[0].main} (${response.data.main.temp}°C)`;
+        const cw = response.data?.current_weather;
+        if (cw) {
+            return `${mapWeatherCode(cw.weathercode)} (${cw.temperature}°C)`;
+        }
+        return "Clear (28°C)";
     } catch (e) {
-        console.warn("Weather fetch failed:", e.message);
+        console.warn("Open-Meteo weather fetch failed:", e.message);
         return "Clear (28°C)";
     }
 }
@@ -431,20 +445,23 @@ async function annotateImage(base64Image, predictions) {
         const ctx = canvas.getContext('2d');
         ctx.drawImage(image, 0, 0);
 
-        ctx.strokeStyle = '#00FF00';
         ctx.lineWidth = 4;
-        ctx.font = '20px Arial';
-        ctx.fillStyle = '#00FF00';
+        ctx.font = 'bold 18px Arial';
 
         predictions.forEach(p => {
+            const isGarbage = p.class === 'bulk_garbage';
+            const color = isGarbage ? '#F59E0B' : '#EF4444';
+            ctx.strokeStyle = color;
+            ctx.fillStyle = color;
+
             const x = p.x - p.width / 2;
             const y = p.y - p.height / 2;
-            
             ctx.strokeRect(x, y, p.width, p.height);
-            
-            const label = `${p.class} (${(p.confidence * 100).toFixed(1)}%)`;
-            const textY = y > 20 ? y - 5 : y + 20;
-            ctx.fillText(label, x, textY);
+
+            const displayClass = isGarbage ? 'Bulk Garbage' : 'Pothole';
+            const label = `${displayClass} (${((p.confidence || 0.5) * 100).toFixed(0)}%)`;
+            const textY = y > 22 ? y - 6 : y + 20;
+            ctx.fillText(label, Math.max(4, x), textY);
         });
 
         return canvas.toDataURL('image/jpeg', 0.8).split(',')[1];
