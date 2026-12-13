@@ -17,6 +17,7 @@ from pathlib import Path
 # Target classes: 0=pothole, 1=bulk_garbage, 2=waterlogging, 3=open_manhole
 DATASET_CONFIG = {
     "DashCam.v22i.yolov8.zip": {0: 0},              # pothole -> 0
+    "archive copy.zip": {0: 0},                     # dashcam OBB pothole -> 0 (auto-converted to bbox)
     "Pothole Detection.v1i.yolov8.zip": {0: 0},    # pothole -> 0
     "archive.zip": {0: 0},                         # nid_de_poule -> 0 (skip fissure/manhole/speedbump)
     "Garbage Detection.v7i.yolov8.zip": {0: 1},    # garbage -> 1
@@ -64,8 +65,25 @@ def collect_samples_from_zip(zip_path: Path, class_map: dict, temp_extract: Path
             if src_cls not in class_map:
                 continue
             tgt_cls = class_map[src_cls]
-            tokens[0] = str(tgt_cls)
-            remapped.append(" ".join(tokens))
+            # Convert 9-token OBB/polygon (cls x1 y1 x2 y2 x3 y3 x4 y4) -> 5-token YOLO bbox
+            if len(tokens) >= 9:
+                try:
+                    coords = [float(v) for v in tokens[1:9]]
+                    xs, ys = coords[0::2], coords[1::2]
+                    x_min, x_max = max(0.0, min(xs)), min(1.0, max(xs))
+                    y_min, y_max = max(0.0, min(ys)), min(1.0, max(ys))
+                    cx = (x_min + x_max) / 2.0
+                    cy = (y_min + y_max) / 2.0
+                    w = x_max - x_min
+                    h = y_max - y_min
+                    if w <= 0.002 or h <= 0.002:
+                        continue
+                    remapped.append(f"{tgt_cls} {cx:.6f} {cy:.6f} {w:.6f} {h:.6f}")
+                except ValueError:
+                    continue
+            else:
+                tokens[0] = str(tgt_cls)
+                remapped.append(" ".join(tokens[:5]))
             if primary_cls is None:
                 primary_cls = tgt_cls
 

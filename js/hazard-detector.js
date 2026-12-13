@@ -16,7 +16,7 @@
         waterlogging: { label: 'WATERLOGGING', color: '#0EA5E9' },
         open_manhole: { label: 'OPEN MANHOLE', color: '#A855F7' }
     };
-    const CONF_THRESHOLD = 0.38;
+    const CONF_THRESHOLD = 0.28;
     const IOU_THRESHOLD = 0.45;
 
     let session = null;
