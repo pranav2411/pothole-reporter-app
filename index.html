@@ -1120,9 +1120,9 @@
             updateLocationDisplay(address, latitude, longitude, accuracy);
 
             // Update Dashcam HUD readouts in real-time
-            const speedKmh = (speed && speed > 0) ? (speed * 3.6).toFixed(0) : '0';
+            currentSpeedKmh = (speed && speed > 0) ? Math.round(speed * 3.6) : 0;
             const speedEl = document.getElementById('dashcam-speed');
-            if (speedEl) speedEl.textContent = `${speedKmh} km/h`;
+            if (speedEl) speedEl.textContent = `${currentSpeedKmh} km/h`;
             const gpsEl = document.getElementById('dashcam-gps-display');
             if (gpsEl) gpsEl.textContent = `GPS: ${latitude.toFixed(4)}, ${longitude.toFixed(4)} (±${Math.round(accuracy)}m)`;
 
@@ -1760,9 +1760,26 @@
             updateDashcamModelBadge();
             await startCameraSource(dashcamDeviceSelect?.value || '');
 
-            // Run local ONNX inference every 1.2 seconds (fast, free, zero network until hazard detected)
-            if (dashcamIntervalId) clearInterval(dashcamIntervalId);
-            dashcamIntervalId = setInterval(() => captureAndAnalyzeDashcamFrame(false), 1200);
+            // Speed-adaptive local ONNX scanning loop (fast at driving speeds, battery-saving when stopped)
+            if (dashcamIntervalId) clearTimeout(dashcamIntervalId);
+            scheduleNextDashcamScan();
+        }
+
+        let currentSpeedKmh = 0;
+
+        function getAdaptiveScanDelayMs() {
+            if (currentSpeedKmh >= 45) return 350;  // ~2.8 scans/sec for fast roads
+            if (currentSpeedKmh >= 20) return 500;  // 2 scans/sec for city driving
+            return 1000;                            // 1 scan/sec when slow or parked
+        }
+
+        function scheduleNextDashcamScan() {
+            const modal = document.getElementById('dashcam-modal');
+            if (!modal || modal.classList.contains('hidden')) return;
+            dashcamIntervalId = setTimeout(async () => {
+                await captureAndAnalyzeDashcamFrame(false);
+                scheduleNextDashcamScan();
+            }, getAdaptiveScanDelayMs());
         }
 
         function getActiveDashcamSourceElement() {
@@ -1938,7 +1955,7 @@
             const dashcamModal = document.getElementById('dashcam-modal');
             if (dashcamModal) dashcamModal.classList.add('hidden');
             clearActiveVideoSource();
-            if (dashcamIntervalId) clearInterval(dashcamIntervalId);
+            if (dashcamIntervalId) clearTimeout(dashcamIntervalId);
             if (dashcamTimerId) clearInterval(dashcamTimerId);
             dashcamIntervalId = null;
             dashcamTimerId = null;
