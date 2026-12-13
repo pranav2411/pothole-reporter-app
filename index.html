@@ -2051,11 +2051,12 @@
 
         let isUploadingDashcamReport = false;
 
-        async function submitDashcamHazardInBackground({ frameBase64, loc, isManual, detections, hazardCategory, targetWidth, targetHeight }) {
+        async function submitDashcamHazardInBackground({ frameBase64, annotatedFrameBase64, loc, isManual, detections, hazardCategory, targetWidth, targetHeight }) {
             if (isUploadingDashcamReport && !isManual) return;
 
             const payload = {
                 image: frameBase64,
+                annotatedImage: annotatedFrameBase64 || null,
                 location: loc,
                 forceSubmit: isManual,
                 source: isManual ? 'dashcam_manual' : 'dashcam_auto',
@@ -2182,7 +2183,7 @@
                     const otherCat = hazardCategory === 'pothole' ? 'bulk_garbage' : 'pothole';
                     consecutiveHits[otherCat] = 0;
 
-                    if (!isManual && consecutiveHits[hazardCategory] < 2 && top.confidence < 0.70) {
+                    if (!isManual && consecutiveHits[hazardCategory] < 2 && top.confidence < 0.50) {
                         return;
                     }
 
@@ -2201,11 +2202,17 @@
                 }
 
                 const frameBase64 = dashcamCanvas.toDataURL('image/jpeg', 0.7).split(',')[1];
+                let annotatedFrameBase64 = null;
+                if (detections.length > 0 && window.HazardDetector?.drawDetectionsOnCanvas) {
+                    window.HazardDetector.drawDetectionsOnCanvas(dashcamCanvas, detections);
+                    annotatedFrameBase64 = dashcamCanvas.toDataURL('image/jpeg', 0.75).split(',')[1];
+                }
                 const loc = currentLocation || { latitude: 26.9124, longitude: 75.7873, address: 'Jaipur Roadway' };
 
                 // Fire upload in background so live ONNX frame scanning NEVER freezes or stops
                 submitDashcamHazardInBackground({
                     frameBase64,
+                    annotatedFrameBase64,
                     loc,
                     isManual,
                     detections,

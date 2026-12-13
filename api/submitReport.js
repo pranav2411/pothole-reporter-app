@@ -89,6 +89,7 @@ export default async function handler(request, response) {
     try {
         const {
             image,
+            annotatedImage: clientAnnotatedImage,
             location,
             forceSubmit,
             source,
@@ -118,8 +119,8 @@ export default async function handler(request, response) {
 
         const hazardCategory = resolveHazardCategory(requestedCategory, detections);
 
-        let annotatedImage = image;
-        if (hasDetections) {
+        let annotatedImage = clientAnnotatedImage || image;
+        if (hasDetections && !clientAnnotatedImage) {
             annotatedImage = await annotateImage(image, detections);
         }
 
@@ -266,17 +267,21 @@ function computeAssessment(detections, hazardCategory, imgW = 640, imgH = 480, c
     }
 
     if (hazardCategory === 'bulk_garbage') {
+        const rawCost = 700 + severity * 250 + Math.min(detections.length, 4) * 200;
+        const roundedCost = Math.round(rawCost / 100) * 100;
         return {
             severity,
             potholeType: severity >= 7 ? 'Large Bulk Garbage Dump' : 'Roadside Garbage Pile',
-            estimatedCost: severity >= 7 ? '2,500 INR' : '1,500 INR'
+            estimatedCost: `${roundedCost.toLocaleString('en-IN')} INR`
         };
     }
 
+    const rawCost = 1800 + severity * 700 + Math.min(detections.length, 4) * 400;
+    const roundedCost = Math.round(rawCost / 100) * 100;
     return {
         severity,
         potholeType: severity >= 7 ? 'Deep Road Pothole' : 'Road Surface Defect',
-        estimatedCost: severity >= 7 ? '6,500 INR' : '4,500 INR'
+        estimatedCost: `${roundedCost.toLocaleString('en-IN')} INR`
     };
 }
 
@@ -466,22 +471,25 @@ async function annotateImage(base64Image, predictions) {
         ctx.drawImage(image, 0, 0);
 
         ctx.lineWidth = 4;
-        ctx.font = 'bold 18px Arial';
+        ctx.font = 'bold 18px sans-serif';
 
         predictions.forEach(p => {
             const isGarbage = p.class === 'bulk_garbage';
             const color = isGarbage ? '#F59E0B' : '#EF4444';
-            ctx.strokeStyle = color;
-            ctx.fillStyle = color;
-
             const x = p.x - p.width / 2;
             const y = p.y - p.height / 2;
+
+            ctx.strokeStyle = color;
             ctx.strokeRect(x, y, p.width, p.height);
 
             const displayClass = isGarbage ? 'Bulk Garbage' : 'Pothole';
             const label = `${displayClass} (${((p.confidence || 0.5) * 100).toFixed(0)}%)`;
-            const textY = y > 22 ? y - 6 : y + 20;
-            ctx.fillText(label, Math.max(4, x), textY);
+            const textW = ctx.measureText(label).width + 12;
+            const labelY = Math.max(0, y - 24);
+            ctx.fillStyle = color;
+            ctx.fillRect(Math.max(0, x), labelY, textW, 22);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillText(label, Math.max(4, x + 6), labelY + 16);
         });
 
         return canvas.toDataURL('image/jpeg', 0.8).split(',')[1];

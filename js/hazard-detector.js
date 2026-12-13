@@ -4,14 +4,13 @@
  *   0: pothole
  *   1: bulk_garbage
  *
- * Uses onnxruntime-web (loaded via CDN in index.html) so inference costs $0
- * and runs in real time on phone/laptop GPU/CPU.
+ * Uses YOLOv8 letterbox preprocessing (preserves aspect ratio) and onnxruntime-web.
  */
 (function (global) {
     const MODEL_URL = '/models/road-hazard.onnx';
     const INPUT_SIZE = 640;
     const CLASSES = ['pothole', 'bulk_garbage'];
-    const CONF_THRESHOLD = 0.45;
+    const CONF_THRESHOLD = 0.38;
     const IOU_THRESHOLD = 0.45;
 
     let session = null;
@@ -45,7 +44,7 @@
             const headRes = await fetch(MODEL_URL, { method: 'HEAD' });
             if (!headRes.ok) {
                 modelStatus = 'missing';
-                console.warn('[HazardDetector] Custom model not found at', MODEL_URL, '- train via ml/train_road_hazard.py');
+                console.warn('[HazardDetector] Custom model not found at', MODEL_URL);
                 return false;
             }
 
@@ -66,11 +65,20 @@
         return modelStatus;
     }
 
-    function preprocess(sourceEl) {
+    // YOLOv8 Letterbox resize (preserves aspect ratio with 114/255 gray padding)
+    function preprocess(sourceEl, srcW, srcH) {
         const { ctx } = ensureOffscreenCanvas();
-        ctx.drawImage(sourceEl, 0, 0, INPUT_SIZE, INPUT_SIZE);
-        const imgData = ctx.getImageData(0, 0, INPUT_SIZE, INPUT_SIZE).data;
+        const scale = Math.min(INPUT_SIZE / srcW, INPUT_SIZE / srcH);
+        const newW = Math.round(srcW * scale);
+        const newH = Math.round(srcH * scale);
+        const padX = Math.floor((INPUT_SIZE - newW) / 2);
+        const padY = Math.floor((INPUT_SIZE - newH) / 2);
 
+        ctx.fillStyle = 'rgb(114, 114, 114)';
+        ctx.fillRect(0, 0, INPUT_SIZE, INPUT_SIZE);
+        ctx.drawImage(sourceEl, padX, padY, newW, newH);
+
+        const imgData = ctx.getImageData(0, 0, INPUT_SIZE, INPUT_SIZE).data;
         const floatData = new Float32Array(3 * INPUT_SIZE * INPUT_SIZE);
         const channelSize = INPUT_SIZE * INPUT_SIZE;
 
@@ -81,7 +89,12 @@
             floatData[2 * channelSize + i] = imgData[offset + 2] / 255.0;
         }
 
-        return new global.ort.Tensor('float32', floatData, [1, 3, INPUT_SIZE, INPUT_SIZE]);
+        return {
+            tensor: new global.ort.Tensor('float32', floatData, [1, 3, INPUT_SIZE, INPUT_SIZE]),
+            scale,
+            padX,
+            padY
+        };
     }
 
     function computeIoU(a, b) {
@@ -121,16 +134,14 @@
         return kept;
     }
 
-    function decodeYoloOutput(outputTensor, targetW, targetH) {
+    function decodeYoloOutput(outputTensor, scale, padX, padY, targetW, targetH) {
         const data = outputTensor.data;
-        const dims = outputTensor.dims; // Expect [1, 4 + nc, N] e.g. [1, 6, 8400]
+        const dims = outputTensor.dims; // [1, 4 + nc, N]
         if (!dims || dims.length !== 3) return [];
 
         const numAttrs = dims[1];
         const numBoxes = dims[2];
         const numClasses = numAttrs - 4;
-        const scaleX = targetW / INPUT_SIZE;
-        const scaleY = targetH / INPUT_SIZE;
 
         const candidates = [];
         for (let i = 0; i < numBoxes; i++) {
@@ -146,19 +157,27 @@
             }
 
             if (bestScore >= CONF_THRESHOLD) {
-                const cx = data[0 * numBoxes + i] * scaleX;
-                const cy = data[1 * numBoxes + i] * scaleY;
-                const w = data[2 * numBoxes + i] * scaleX;
-                const h = data[3 * numBoxes + i] * scaleY;
+                const rawCx = data[0 * numBoxes + i];
+                const rawCy = data[1 * numBoxes + i];
+                const rawW = data[2 * numBoxes + i];
+                const rawH = data[3 * numBoxes + i];
 
-                candidates.push({
-                    class: CLASSES[bestClassIdx] || 'pothole',
-                    confidence: bestScore,
-                    x: cx,
-                    y: cy,
-                    width: w,
-                    height: h
-                });
+                // Un-letterbox back to targetW x targetH pixel coordinates
+                const cx = Math.max(0, Math.min(targetW, (rawCx - padX) / scale));
+                const cy = Math.max(0, Math.min(targetH, (rawCy - padY) / scale));
+                const w = Math.min(targetW, rawW / scale);
+                const h = Math.min(targetH, rawH / scale);
+
+                if (w > 8 && h > 8) {
+                    candidates.push({
+                        class: CLASSES[bestClassIdx] || 'pothole',
+                        confidence: bestScore,
+                        x: cx,
+                        y: cy,
+                        width: w,
+                        height: h
+                    });
+                }
             }
         }
 
@@ -172,11 +191,13 @@
         }
 
         try {
-            const inputTensor = preprocess(sourceEl);
+            const srcW = sourceEl.videoWidth || sourceEl.naturalWidth || sourceEl.width || targetW;
+            const srcH = sourceEl.videoHeight || sourceEl.naturalHeight || sourceEl.height || targetH;
+            const { tensor, scale, padX, padY } = preprocess(sourceEl, srcW, srcH);
             const inputName = session.inputNames[0];
-            const outputs = await session.run({ [inputName]: inputTensor });
+            const outputs = await session.run({ [inputName]: tensor });
             const outputName = session.outputNames[0];
-            const detections = decodeYoloOutput(outputs[outputName], targetW, targetH);
+            const detections = decodeYoloOutput(outputs[outputName], scale, padX, padY, targetW, targetH);
             return { modelReady: true, detections };
         } catch (err) {
             console.warn('[HazardDetector] Inference error:', err.message);
@@ -224,10 +245,36 @@
         });
     }
 
+    function drawDetectionsOnCanvas(canvas, detections) {
+        if (!canvas || !detections || detections.length === 0) return;
+        const ctx = canvas.getContext('2d');
+        detections.forEach(det => {
+            const isGarbage = det.class === 'bulk_garbage';
+            const color = isGarbage ? '#F59E0B' : '#EF4444';
+            const labelText = `${isGarbage ? 'BULK GARBAGE' : 'POTHOLE'} ${(det.confidence * 100).toFixed(0)}%`;
+
+            const x = det.x - det.width / 2;
+            const y = det.y - det.height / 2;
+
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 4;
+            ctx.strokeRect(x, y, det.width, det.height);
+
+            ctx.font = 'bold 16px sans-serif';
+            const textW = ctx.measureText(labelText).width + 12;
+            const labelY = Math.max(0, y - 24);
+            ctx.fillStyle = color;
+            ctx.fillRect(Math.max(0, x), labelY, textW, 22);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillText(labelText, Math.max(4, x + 6), labelY + 16);
+        });
+    }
+
     global.HazardDetector = {
         initHazardModel,
         getModelStatus,
         detectHazards,
-        drawDetectionsOverlay
+        drawDetectionsOverlay,
+        drawDetectionsOnCanvas
     };
 })(window);
