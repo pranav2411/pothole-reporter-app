@@ -131,12 +131,27 @@ export default async function handler(request, response) {
             if (duplicateReport) {
                 const reportRef = db.collection('reports').doc(duplicateReport.id);
                 const updatedConfirmations = (duplicateReport.confirmations || 1) + 1;
+                const resolvedSeverity = (duplicateReport.severity != null && duplicateReport.severity !== 'N/A') ? duplicateReport.severity : computed.severity;
+                const resolvedType = (duplicateReport.potholeType && duplicateReport.potholeType !== 'N/A') ? duplicateReport.potholeType : computed.potholeType;
+                const resolvedCost = (duplicateReport.estimatedCost && duplicateReport.estimatedCost !== 'N/A') ? duplicateReport.estimatedCost : computed.estimatedCost;
+
                 await reportRef.update({
                     confirmations: updatedConfirmations,
-                    lastConfirmedAt: new Date()
+                    lastConfirmedAt: new Date(),
+                    severity: resolvedSeverity,
+                    potholeType: resolvedType,
+                    estimatedCost: resolvedCost,
+                    hazardCategory: duplicateReport.hazardCategory || hazardCategory
                 });
 
-                const updatedReportDetails = { ...duplicateReport, confirmations: updatedConfirmations };
+                const updatedReportDetails = {
+                    ...duplicateReport,
+                    hazardCategory: duplicateReport.hazardCategory || hazardCategory,
+                    severity: resolvedSeverity,
+                    potholeType: resolvedType,
+                    estimatedCost: resolvedCost,
+                    confirmations: updatedConfirmations
+                };
                 dispatchAlerts(updatedReportDetails, annotatedImage, image);
 
                 const hazardWord = hazardCategory === 'bulk_garbage' ? 'bulk garbage dump' : 'pothole';
@@ -146,9 +161,9 @@ export default async function handler(request, response) {
                     annotatedImage,
                     hazardCategory,
                     assessment: {
-                        severity: duplicateReport.severity || computed.severity,
-                        potholeType: duplicateReport.potholeType || computed.potholeType,
-                        estimatedCost: duplicateReport.estimatedCost || computed.estimatedCost
+                        severity: resolvedSeverity,
+                        potholeType: resolvedType,
+                        estimatedCost: resolvedCost
                     },
                     reportId: duplicateReport.id
                 });
@@ -269,8 +284,11 @@ async function sendEmailReport(reportDetails, annotatedImageBase64, originalImag
         return;
     }
 
-    const { address, severity, estimatedCost, potholeType, confirmations, latitude, longitude, hazardCategory } = reportDetails;
+    const { address, confirmations, latitude, longitude, hazardCategory } = reportDetails;
     const isGarbage = hazardCategory === 'bulk_garbage';
+    const severity = (reportDetails.severity != null && reportDetails.severity !== 'N/A') ? reportDetails.severity : 6;
+    const potholeType = (reportDetails.potholeType && reportDetails.potholeType !== 'N/A') ? reportDetails.potholeType : (isGarbage ? 'Bulk Garbage Dump' : 'Road Surface Defect');
+    const estimatedCost = (reportDetails.estimatedCost && reportDetails.estimatedCost !== 'N/A') ? reportDetails.estimatedCost : (isGarbage ? '1,500 INR' : '4,500 INR');
     const isUpdate = (confirmations || 1) > 1;
     const googleMapsLink = (latitude && longitude) ? `https://www.google.com/maps?q=${latitude},${longitude}` : null;
 
