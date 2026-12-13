@@ -52,12 +52,18 @@ export default async function handler(request, response) {
         }
 
         if (newCategory) {
-            const validCategories = ['pothole', 'bulk_garbage'];
+            const validCategories = ['pothole', 'bulk_garbage', 'waterlogging', 'open_manhole'];
             if (!validCategories.includes(newCategory)) {
                 return response.status(400).json({ message: 'Invalid hazard category provided.' });
             }
+            const typeMap = {
+                pothole: 'Road Surface Defect',
+                bulk_garbage: 'Bulk Garbage Dump',
+                waterlogging: 'Road Waterlogging',
+                open_manhole: 'Open / Damaged Manhole'
+            };
             updates.hazardCategory = newCategory;
-            updates.potholeType = newCategory === 'bulk_garbage' ? 'Bulk Garbage Dump' : 'Road Surface Defect';
+            updates.potholeType = typeMap[newCategory];
             updates.labelCorrectedAt = new Date();
         }
 

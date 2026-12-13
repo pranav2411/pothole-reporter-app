@@ -199,11 +199,10 @@ export default async function handler(request, response) {
 
         await dispatchAlerts(newReport, annotatedImage, image);
 
+        const cfg = getHazardConfig(hazardCategory);
         return response.status(200).json({
             title: "Report Submitted!",
-            message: hazardCategory === 'bulk_garbage'
-                ? "Bulk garbage dump detected and dispatched to municipal sanitation."
-                : "Road hazard detected and dispatched to road maintenance.",
+            message: `${cfg.label} detected and dispatched to ${cfg.department}.`,
             annotatedImage,
             hazardCategory,
             assessment: computed,
@@ -228,23 +227,95 @@ async function dispatchAlerts(reportDetails, annotatedImageBase64, originalImage
     ]);
 }
 
+const HAZARD_CONFIG = {
+    pothole: {
+        label: 'Road Pothole',
+        shortLabel: 'Pothole',
+        emoji: '⚠️',
+        colorHex: '#EF4444',
+        discordColor: 0xEF4444,
+        department: 'Road Maintenance',
+        emailFrom: 'GeoPothole AI Road Dispatch',
+        actionText: 'A road defect report has been filed and requires municipal inspection.',
+        baseCost: 1800,
+        perSeverityCost: 700,
+        perBoxCost: 400,
+        highType: 'Deep Road Pothole',
+        normalType: 'Road Surface Defect',
+        filePrefix: 'pothole'
+    },
+    bulk_garbage: {
+        label: 'Bulk Garbage Dump',
+        shortLabel: 'Bulk Garbage',
+        emoji: '🗑️',
+        colorHex: '#F59E0B',
+        discordColor: 0xF59E0B,
+        department: 'Municipal Sanitation',
+        emailFrom: 'Municipal Sanitation & Waste Dispatch',
+        actionText: 'A roadside bulk garbage pile has been detected and requires sanitation crew clearance.',
+        baseCost: 700,
+        perSeverityCost: 250,
+        perBoxCost: 200,
+        highType: 'Large Bulk Garbage Dump',
+        normalType: 'Roadside Garbage Pile',
+        filePrefix: 'garbage'
+    },
+    waterlogging: {
+        label: 'Road Waterlogging',
+        shortLabel: 'Waterlogging',
+        emoji: '🌊',
+        colorHex: '#0EA5E9',
+        discordColor: 0x0EA5E9,
+        department: 'Stormwater Drainage',
+        emailFrom: 'Municipal Drainage & Flood Dispatch',
+        actionText: 'Road waterlogging / flooding has been detected and requires drainage inspection.',
+        baseCost: 1200,
+        perSeverityCost: 450,
+        perBoxCost: 300,
+        highType: 'Severe Road Waterlogging',
+        normalType: 'Standing Water / Drainage Block',
+        filePrefix: 'waterlogging'
+    },
+    open_manhole: {
+        label: 'Open / Damaged Manhole',
+        shortLabel: 'Open Manhole',
+        emoji: '🕳️',
+        colorHex: '#A855F7',
+        discordColor: 0xA855F7,
+        department: 'Sewer & Safety Dispatch',
+        emailFrom: 'Municipal Sewer & Road Safety Dispatch',
+        actionText: 'An open or damaged manhole has been detected — urgent safety barricading and cover replacement required.',
+        baseCost: 2500,
+        perSeverityCost: 800,
+        perBoxCost: 500,
+        highType: 'Uncovered / Critical Manhole',
+        normalType: 'Damaged Manhole Cover',
+        filePrefix: 'manhole'
+    }
+};
+
+function getHazardConfig(cat) {
+    return HAZARD_CONFIG[cat] || HAZARD_CONFIG.pothole;
+}
+
 function resolveHazardCategory(requestedCategory, detections) {
-    if (requestedCategory === 'bulk_garbage' || requestedCategory === 'pothole') {
+    if (requestedCategory && HAZARD_CONFIG[requestedCategory]) {
         return requestedCategory;
     }
     if (detections.length > 0) {
         const top = [...detections].sort((a, b) => (b.confidence || 0) - (a.confidence || 0))[0];
-        if (top.class === 'bulk_garbage') return 'bulk_garbage';
+        if (top.class && HAZARD_CONFIG[top.class]) return top.class;
     }
     return 'pothole';
 }
 
 function computeAssessment(detections, hazardCategory, imgW = 640, imgH = 480, clientAssessment = null) {
+    const cfg = getHazardConfig(hazardCategory);
     if (clientAssessment && clientAssessment.severity != null && !isNaN(parseFloat(clientAssessment.severity))) {
         return {
             severity: Math.min(10, Math.max(1, parseFloat(clientAssessment.severity))),
-            potholeType: clientAssessment.potholeType || (hazardCategory === 'bulk_garbage' ? 'Bulk Garbage Dump' : 'Road Surface Defect'),
-            estimatedCost: clientAssessment.estimatedCost || (hazardCategory === 'bulk_garbage' ? '1,500 INR' : '4,500 INR')
+            potholeType: clientAssessment.potholeType || cfg.normalType,
+            estimatedCost: clientAssessment.estimatedCost || `${cfg.baseCost.toLocaleString('en-IN')} INR`
         };
     }
 
@@ -258,29 +329,20 @@ function computeAssessment(detections, hazardCategory, imgW = 640, imgH = 480, c
         totalAreaRatio += boxArea / frameArea;
     }
 
-    let severity = 5.5;
+    let severity = hazardCategory === 'open_manhole' ? 8.0 : 5.5;
     if (detections.length > 0) {
         const areaScore = Math.min(4.0, totalAreaRatio * 18);
         const confScore = maxConf * 3.5;
         const countBonus = Math.min(1.5, (detections.length - 1) * 0.6);
-        severity = Math.round(Math.min(10, Math.max(2, 1.5 + areaScore + confScore + countBonus)) * 10) / 10;
+        const manholeBoost = hazardCategory === 'open_manhole' ? 1.5 : 0;
+        severity = Math.round(Math.min(10, Math.max(2, 1.5 + areaScore + confScore + countBonus + manholeBoost)) * 10) / 10;
     }
 
-    if (hazardCategory === 'bulk_garbage') {
-        const rawCost = 700 + severity * 250 + Math.min(detections.length, 4) * 200;
-        const roundedCost = Math.round(rawCost / 100) * 100;
-        return {
-            severity,
-            potholeType: severity >= 7 ? 'Large Bulk Garbage Dump' : 'Roadside Garbage Pile',
-            estimatedCost: `${roundedCost.toLocaleString('en-IN')} INR`
-        };
-    }
-
-    const rawCost = 1800 + severity * 700 + Math.min(detections.length, 4) * 400;
+    const rawCost = cfg.baseCost + severity * cfg.perSeverityCost + Math.min(detections.length, 4) * cfg.perBoxCost;
     const roundedCost = Math.round(rawCost / 100) * 100;
     return {
         severity,
-        potholeType: severity >= 7 ? 'Deep Road Pothole' : 'Road Surface Defect',
+        potholeType: severity >= 7 ? cfg.highType : cfg.normalType,
         estimatedCost: `${roundedCost.toLocaleString('en-IN')} INR`
     };
 }
@@ -292,30 +354,28 @@ async function sendEmailReport(reportDetails, annotatedImageBase64, originalImag
     }
 
     const { address, confirmations, latitude, longitude, hazardCategory } = reportDetails;
+    const cfg = getHazardConfig(hazardCategory);
     const isGarbage = hazardCategory === 'bulk_garbage';
     const severity = (reportDetails.severity != null && reportDetails.severity !== 'N/A') ? reportDetails.severity : 6;
-    const potholeType = (reportDetails.potholeType && reportDetails.potholeType !== 'N/A') ? reportDetails.potholeType : (isGarbage ? 'Bulk Garbage Dump' : 'Road Surface Defect');
-    const estimatedCost = (reportDetails.estimatedCost && reportDetails.estimatedCost !== 'N/A') ? reportDetails.estimatedCost : (isGarbage ? '1,500 INR' : '4,500 INR');
+    const potholeType = (reportDetails.potholeType && reportDetails.potholeType !== 'N/A') ? reportDetails.potholeType : cfg.normalType;
+    const estimatedCost = (reportDetails.estimatedCost && reportDetails.estimatedCost !== 'N/A') ? reportDetails.estimatedCost : `${cfg.baseCost.toLocaleString('en-IN')} INR`;
     const isUpdate = (confirmations || 1) > 1;
     const googleMapsLink = (latitude && longitude) ? `https://www.google.com/maps?q=${latitude},${longitude}` : null;
 
-    const categoryLabel = isGarbage ? 'Bulk Garbage Dump' : 'Road Pothole';
-    const departmentLabel = isGarbage ? 'Municipal Sanitation & Waste Dispatch' : 'GeoPothole AI Municipal Dispatch';
     const targetEmail = isGarbage ? SANITATION_EMAIL : MUNICIPAL_EMAIL;
 
     const subject = isUpdate
-        ? `${categoryLabel} Confirmed: ${address || 'New Report'}`
-        : `New ${categoryLabel} Reported: ${address || 'New Report'}`;
+        ? `${cfg.label} Confirmed: ${address || 'New Report'}`
+        : `New ${cfg.label} Reported: ${address || 'New Report'}`;
 
     const htmlBody = `
         <div style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
-            <h1>${isUpdate ? `${categoryLabel} Confirmation Update` : `New ${categoryLabel} Report`}</h1>
-            <p>${isGarbage
-                ? 'A roadside bulk garbage pile has been detected and requires sanitation crew clearance.'
-                : 'A road defect report has been filed and requires municipal inspection.'}</p>
+            <h1>${isUpdate ? `${cfg.label} Confirmation Update` : `New ${cfg.label} Report`}</h1>
+            <p>${cfg.actionText}</p>
             <h2>Report Details:</h2>
             <ul>
-                <li><strong>Hazard Category:</strong> ${categoryLabel}</li>
+                <li><strong>Hazard Category:</strong> ${cfg.label}</li>
+                <li><strong>Department:</strong> ${cfg.department}</li>
                 <li><strong>Location:</strong> ${address || 'Address not available'}</li>
                 ${googleMapsLink ? `<li><strong>Map Link:</strong> <a href="${googleMapsLink}">View on Google Maps</a></li>` : ''}
                 <li><strong>Total Confirmations:</strong> ${confirmations}</li>
@@ -328,23 +388,23 @@ async function sendEmailReport(reportDetails, annotatedImageBase64, originalImag
             </ul>
             <p>The original uploaded image and an AI-annotated version are attached for visual confirmation.</p>
             <hr>
-            <p style="font-size: 0.8em; color: #888;">Automated dispatch from ${departmentLabel}.</p>
+            <p style="font-size: 0.8em; color: #888;">Automated dispatch from ${cfg.emailFrom}.</p>
         </div>
     `;
 
     await mailTransporter.sendMail({
-        from: `"${departmentLabel}" <${GMAIL_USER}>`,
+        from: `"${cfg.emailFrom}" <${GMAIL_USER}>`,
         to: targetEmail,
         subject,
         html: htmlBody,
         attachments: [
             {
-                filename: `${isGarbage ? 'garbage' : 'pothole'}_detected.jpg`,
+                filename: `${cfg.filePrefix}_detected.jpg`,
                 content: Buffer.from(annotatedImageBase64, 'base64'),
                 contentType: 'image/jpeg'
             },
             {
-                filename: `${isGarbage ? 'garbage' : 'pothole'}_original.jpg`,
+                filename: `${cfg.filePrefix}_original.jpg`,
                 content: Buffer.from(originalImageBase64, 'base64'),
                 contentType: 'image/jpeg'
             }
@@ -354,6 +414,7 @@ async function sendEmailReport(reportDetails, annotatedImageBase64, originalImag
 }
 
 async function sendDiscordAlert(reportDetails, annotatedImageBase64) {
+    const cfg = getHazardConfig(reportDetails.hazardCategory);
     const isGarbage = reportDetails.hazardCategory === 'bulk_garbage';
     const webhookUrl = isGarbage ? DISCORD_SANITATION_WEBHOOK_URL : DISCORD_WEBHOOK_URL;
     if (!webhookUrl) return;
@@ -361,14 +422,14 @@ async function sendDiscordAlert(reportDetails, annotatedImageBase64) {
     const { address, severity, estimatedCost, potholeType, confirmations, latitude, longitude, weather } = reportDetails;
     const isUpdate = (confirmations || 1) > 1;
     const googleMapsLink = (latitude && longitude) ? `https://www.google.com/maps?q=${latitude},${longitude}` : null;
-    const titlePrefix = isGarbage ? '🗑️ Bulk Garbage' : '⚠️ Road Pothole';
+    const titlePrefix = `${cfg.emoji} ${cfg.label}`;
 
     const embed = {
         title: isUpdate ? `${titlePrefix} Confirmed (#${confirmations})` : `${titlePrefix} Detected`,
-        color: isGarbage ? 0xF59E0B : 0xEF4444,
+        color: cfg.discordColor,
         fields: [
             { name: 'Location', value: address || 'Unknown', inline: false },
-            { name: 'Classification', value: potholeType || (isGarbage ? 'Bulk Garbage Dump' : 'Pothole'), inline: true },
+            { name: 'Classification', value: potholeType || cfg.label, inline: true },
             { name: 'Severity', value: `${severity || 6}/10`, inline: true },
             { name: 'Est. Cost', value: estimatedCost || 'N/A', inline: true },
             { name: 'Weather', value: weather || 'N/A', inline: true }
@@ -381,7 +442,7 @@ async function sendDiscordAlert(reportDetails, annotatedImageBase64) {
         embed.fields.push({ name: 'Map', value: `[Open in Google Maps](${googleMapsLink})`, inline: true });
     }
 
-    const filename = `${isGarbage ? 'garbage' : 'pothole'}_detected.jpg`;
+    const filename = `${cfg.filePrefix}_detected.jpg`;
     embed.image = { url: `attachment://${filename}` };
 
     const form = new FormData();
@@ -474,16 +535,15 @@ async function annotateImage(base64Image, predictions) {
         ctx.font = 'bold 18px sans-serif';
 
         predictions.forEach(p => {
-            const isGarbage = p.class === 'bulk_garbage';
-            const color = isGarbage ? '#F59E0B' : '#EF4444';
+            const cfg = getHazardConfig(p.class);
+            const color = cfg.colorHex;
             const x = p.x - p.width / 2;
             const y = p.y - p.height / 2;
 
             ctx.strokeStyle = color;
             ctx.strokeRect(x, y, p.width, p.height);
 
-            const displayClass = isGarbage ? 'Bulk Garbage' : 'Pothole';
-            const label = `${displayClass} (${((p.confidence || 0.5) * 100).toFixed(0)}%)`;
+            const label = `${cfg.shortLabel} (${((p.confidence || 0.5) * 100).toFixed(0)}%)`;
             const textW = ctx.measureText(label).width + 12;
             const labelY = Math.max(0, y - 24);
             ctx.fillStyle = color;

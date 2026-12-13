@@ -973,26 +973,28 @@
             const hudTimerBadge = document.getElementById('hud-timer-badge');
 
             if (nearestReport && minDistance <= 50) {
-                const isGarbage = nearestReport.hazardCategory === 'bulk_garbage';
+                const cat = nearestReport.hazardCategory || 'pothole';
+                const m = Math.round(minDistance);
+                const proxAlerts = {
+                    pothole: [`Caution: High severity pothole ahead in ${m} meters.`, `सावधान, ${m} मीटर आगे सड़क पर बड़ा गड्ढा है।`, 'Reported Road Defect', 'High-Severity Pothole - Caution Recommended'],
+                    bulk_garbage: [`Caution: Bulk garbage dump ahead in ${m} meters.`, `सावधान, ${m} मीटर आगे कचरे का ढेर है।`, 'Reported Bulk Garbage Dump', 'Bulk Garbage Dump - Sanitation Alert'],
+                    waterlogging: [`Caution: Road waterlogging ahead in ${m} meters.`, `सावधान, ${m} मीटर आगे सड़क पर जलभराव है।`, 'Reported Road Waterlogging', 'Waterlogging Hazard - Slow Down'],
+                    open_manhole: [`Danger: Open manhole ahead in ${m} meters.`, `खतरा, ${m} मीटर आगे खुला मैनहोल है।`, 'Reported Open Manhole', 'CRITICAL: Open Manhole - Steer Clear']
+                };
+                const [enMsg, hiMsg, defaultAddr, metaText] = proxAlerts[cat] || proxAlerts.pothole;
+
                 if (!alertedPotholeIds.has(nearestReport.id)) {
                     alertedPotholeIds.add(nearestReport.id);
                     playHazardChime();
-                    speakHazardWarning(
-                        isGarbage
-                            ? `Caution: Bulk garbage dump ahead in ${Math.round(minDistance)} meters.`
-                            : `Caution: High severity road defect ahead in ${Math.round(minDistance)} meters.`,
-                        isGarbage
-                            ? `सावधान, ${Math.round(minDistance)} मीटर आगे कचरे का ढेर है।`
-                            : `सावधान, ${Math.round(minDistance)} मीटर आगे सड़क पर बड़ा गड्ढा है।`
-                    );
+                    speakHazardWarning(enMsg, hiMsg);
                 }
                 
                 if (proximityHud && currentDisplayedHazardId !== nearestReport.id) {
                     currentDisplayedHazardId = nearestReport.id;
                     hudDistance.textContent = `${Math.round(minDistance)}m Ahead (Severity ${nearestReport.severity || 'N/A'}/10)`;
-                    hudAddress.textContent = nearestReport.address || (isGarbage ? 'Reported Bulk Garbage Dump' : 'Reported Road Defect');
+                    hudAddress.textContent = nearestReport.address || defaultAddr;
                     const hudMeta = document.getElementById('hud-meta');
-                    if (hudMeta) hudMeta.textContent = isGarbage ? 'Bulk Garbage Dump - Sanitation Alert' : 'High-Severity Pothole - Caution Recommended';
+                    if (hudMeta) hudMeta.textContent = metaText;
                     proximityHud.classList.remove('hidden');
 
                     // Auto-dismiss automatically after 10 seconds
@@ -1161,10 +1163,13 @@
                         const marker = L.marker([report.latitude, report.longitude], { icon: markerIcon }).addTo(appMap);
                         incidentMarkers.push(marker);
 
-                        const isGarbage = report.hazardCategory === 'bulk_garbage';
-                        const catBadge = isGarbage
-                            ? `<span class="inline-block px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-extrabold mb-1">Bulk Garbage</span>`
-                            : `<span class="inline-block px-1.5 py-0.5 rounded bg-red-100 text-red-800 border border-red-300 text-[10px] font-extrabold mb-1">Road Pothole</span>`;
+                        const catBadges = {
+                            pothole: `<span class="inline-block px-1.5 py-0.5 rounded bg-red-100 text-red-800 border border-red-300 text-[10px] font-extrabold mb-1">Road Pothole</span>`,
+                            bulk_garbage: `<span class="inline-block px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-extrabold mb-1">Bulk Garbage</span>`,
+                            waterlogging: `<span class="inline-block px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 border border-sky-300 text-[10px] font-extrabold mb-1">Waterlogging</span>`,
+                            open_manhole: `<span class="inline-block px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 border border-purple-300 text-[10px] font-extrabold mb-1">Open Manhole</span>`
+                        };
+                        const catBadge = catBadges[report.hazardCategory] || catBadges.pothole;
                         const imgTag = report.imageUrl ? `<img src="${report.imageUrl}" class="leaflet-popup-image" alt="Incident view">` : '';
                         marker.bindPopup(`
                             <div class="p-1 font-sans text-xs w-[220px]">
@@ -1764,8 +1769,8 @@
         let dashcamLastGpsPoint = null;
         let dashcamPotholesLogged = 0;
         let dashcamGarbageLogged = 0;
-        const consecutiveHits = { pothole: 0, bulk_garbage: 0 };
-        const lastReportTimestamps = { pothole: 0, bulk_garbage: 0 };
+        const consecutiveHits = { pothole: 0, bulk_garbage: 0, waterlogging: 0, open_manhole: 0 };
+        const lastReportTimestamps = { pothole: 0, bulk_garbage: 0, waterlogging: 0, open_manhole: 0 };
         const DASHCAM_REPORT_COOLDOWN_MS = 6000;
 
         // Screen Wake Lock so windshield-mounted phone stays awake
@@ -1973,7 +1978,7 @@
             if (!badge || !window.HazardDetector) return;
             const ready = await window.HazardDetector.initHazardModel();
             if (ready) {
-                badge.textContent = 'ONNX: 2-Class Ready';
+                badge.textContent = 'ONNX: 4-Class Ready';
                 badge.className = 'px-2.5 py-1 rounded-full bg-emerald-900/90 border border-emerald-400/50 text-[10px] font-mono font-bold text-emerald-300';
             } else {
                 badge.textContent = 'ONNX: Not Trained Yet (Manual/Fallback)';
@@ -1993,8 +1998,7 @@
             dashcamLastGpsPoint = null;
             dashcamPotholesLogged = 0;
             dashcamGarbageLogged = 0;
-            consecutiveHits.pothole = 0;
-            consecutiveHits.bulk_garbage = 0;
+            Object.keys(consecutiveHits).forEach(k => { consecutiveHits[k] = 0; });
             document.getElementById('dashcam-frames-count').textContent = '0';
             document.getElementById('dashcam-hazards-count').textContent = '0';
             document.getElementById('dashcam-timer').textContent = '00:00';
@@ -2098,23 +2102,19 @@
                     const hazardsEl = document.getElementById('dashcam-hazards-count');
                     if (hazardsEl) hazardsEl.textContent = dashcamHazardsCount;
                     playHazardChime();
-                    const isGarbage = (data.hazardCategory || hazardCategory) === 'bulk_garbage';
-                    if (isGarbage) dashcamGarbageLogged++;
+                    const cat = data.hazardCategory || hazardCategory || 'pothole';
+                    if (cat === 'bulk_garbage') dashcamGarbageLogged++;
                     else dashcamPotholesLogged++;
                     const sev = data.assessment?.severity || '6';
-                    if (isGarbage) {
-                        speakHazardWarning(
-                            'Bulk garbage dump detected and logged to sanitation.',
-                            'कचरे का ढेर मिला है और स्वच्छता विभाग को भेज दिया गया है।'
-                        );
-                        showDashcamToast(`🗑️ BULK GARBAGE DETECTED (Severity ${sev}/10) - Logged to Sanitation`, 3500);
-                    } else {
-                        speakHazardWarning(
-                            'Pothole detected and logged.',
-                            'सड़क पर गड्ढा मिला है और रिपोर्ट दर्ज कर दी गई है।'
-                        );
-                        showDashcamToast(`⚠️ POTHOLE DETECTED (Severity ${sev}/10) - Logged to Database`, 3500);
-                    }
+                    const alertConfigs = {
+                        bulk_garbage: ['Bulk garbage dump detected and logged to sanitation.', 'कचरे का ढेर मिला है और स्वच्छता विभाग को भेज दिया गया है।', `🗑️ BULK GARBAGE DETECTED (Severity ${sev}/10) - Logged`],
+                        waterlogging: ['Road waterlogging detected and logged to drainage.', 'सड़क पर जलभराव मिला है और रिपोर्ट दर्ज कर दी गई है।', `🌊 WATERLOGGING DETECTED (Severity ${sev}/10) - Logged`],
+                        open_manhole: ['Danger! Open manhole detected and logged.', 'खतरा! खुला मैनहोल मिला है और रिपोर्ट दर्ज कर दी गई है।', `🕳️ OPEN MANHOLE DETECTED (Severity ${sev}/10) - Logged`],
+                        pothole: ['Pothole detected and logged.', 'सड़क पर गड्ढा मिला है और रिपोर्ट दर्ज कर दी गई है।', `⚠️ POTHOLE DETECTED (Severity ${sev}/10) - Logged`]
+                    };
+                    const [enText, hiText, toastMsg] = alertConfigs[cat] || alertConfigs.pothole;
+                    speakHazardWarning(enText, hiText);
+                    showDashcamToast(toastMsg, 3500);
                     loadMapMarkers();
                 } else if (!res.ok) {
                     console.warn("Dashcam backend error:", data.message);
@@ -2169,19 +2169,19 @@
 
                 // If local ONNX model is active and nothing was detected on auto-scan, reset 2-frame counters & skip upload
                 if (modelReady && detections.length === 0 && !isManual) {
-                    consecutiveHits.pothole = 0;
-                    consecutiveHits.bulk_garbage = 0;
+                    Object.keys(consecutiveHits).forEach(k => { consecutiveHits[k] = 0; });
                     return;
                 }
 
-                // 2-Frame Confirmation Filter (cuts single-frame false positives unless confidence >= 70% or manual)
+                // 2-Frame Confirmation Filter (cuts single-frame false positives unless confidence >= 50% or manual)
                 let hazardCategory = 'pothole';
                 if (detections.length > 0) {
                     const top = [...detections].sort((a, b) => b.confidence - a.confidence)[0];
                     hazardCategory = top.class;
                     consecutiveHits[hazardCategory] = (consecutiveHits[hazardCategory] || 0) + 1;
-                    const otherCat = hazardCategory === 'pothole' ? 'bulk_garbage' : 'pothole';
-                    consecutiveHits[otherCat] = 0;
+                    Object.keys(consecutiveHits).forEach(k => {
+                        if (k !== hazardCategory) consecutiveHits[k] = 0;
+                    });
 
                     if (!isManual && consecutiveHits[hazardCategory] < 2 && top.confidence < 0.50) {
                         return;

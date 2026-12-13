@@ -9,7 +9,13 @@
 (function (global) {
     const MODEL_URL = '/models/road-hazard.onnx';
     const INPUT_SIZE = 640;
-    const CLASSES = ['pothole', 'bulk_garbage'];
+    const CLASSES = ['pothole', 'bulk_garbage', 'waterlogging', 'open_manhole'];
+    const CLASS_META = {
+        pothole: { label: 'POTHOLE', color: '#EF4444' },
+        bulk_garbage: { label: 'BULK GARBAGE', color: '#F59E0B' },
+        waterlogging: { label: 'WATERLOGGING', color: '#0EA5E9' },
+        open_manhole: { label: 'OPEN MANHOLE', color: '#A855F7' }
+    };
     const CONF_THRESHOLD = 0.38;
     const IOU_THRESHOLD = 0.45;
 
@@ -221,9 +227,9 @@
         const scaleY = overlayCanvas.height / (sourceH || 480);
 
         detections.forEach(det => {
-            const isGarbage = det.class === 'bulk_garbage';
-            const color = isGarbage ? '#F59E0B' : '#EF4444';
-            const labelText = `${isGarbage ? 'BULK GARBAGE' : 'POTHOLE'} ${(det.confidence * 100).toFixed(0)}%`;
+            const meta = CLASS_META[det.class] || CLASS_META.pothole;
+            const color = meta.color;
+            const labelText = `${meta.label} ${(det.confidence * 100).toFixed(0)}%`;
 
             const w = det.width * scaleX;
             const h = det.height * scaleY;
@@ -249,9 +255,9 @@
         if (!canvas || !detections || detections.length === 0) return;
         const ctx = canvas.getContext('2d');
         detections.forEach(det => {
-            const isGarbage = det.class === 'bulk_garbage';
-            const color = isGarbage ? '#F59E0B' : '#EF4444';
-            const labelText = `${isGarbage ? 'BULK GARBAGE' : 'POTHOLE'} ${(det.confidence * 100).toFixed(0)}%`;
+            const meta = CLASS_META[det.class] || CLASS_META.pothole;
+            const color = meta.color;
+            const labelText = `${meta.label} ${(det.confidence * 100).toFixed(0)}%`;
 
             const x = det.x - det.width / 2;
             const y = det.y - det.height / 2;
