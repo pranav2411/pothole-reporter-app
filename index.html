@@ -506,6 +506,38 @@
         </div>
     </div>
 
+    <!-- Post-Drive Summary Modal -->
+    <div id="drive-summary-modal" class="fixed inset-0 z-[2100] bg-black/75 backdrop-blur-sm hidden flex items-center justify-center p-4">
+        <div class="glass-card rounded-2xl max-w-md w-full p-6 shadow-2xl border" style="background-color: var(--lemon-yellow-card); border-color: var(--lemon-yellow-border); color: var(--dark-navy);">
+            <div class="flex items-center justify-between mb-3">
+                <h3 class="text-lg font-black font-heading">Drive Scan Summary</h3>
+                <span id="summary-quality-badge" class="px-2.5 py-1 rounded-full text-xs font-black text-white" style="background-color: #10b981;">Score: 100/100</span>
+            </div>
+            <div class="grid grid-cols-2 gap-3 text-center my-4">
+                <div class="p-3 rounded-xl bg-white border" style="border-color: var(--lemon-yellow-border);">
+                    <p class="text-[10px] uppercase font-bold text-slate-500">Distance</p>
+                    <p id="summary-distance" class="text-lg font-black font-mono">0.00 km</p>
+                </div>
+                <div class="p-3 rounded-xl bg-white border" style="border-color: var(--lemon-yellow-border);">
+                    <p class="text-[10px] uppercase font-bold text-slate-500">Duration</p>
+                    <p id="summary-duration" class="text-lg font-black font-mono">00:00</p>
+                </div>
+                <div class="p-3 rounded-xl bg-red-50 border border-red-200">
+                    <p class="text-[10px] uppercase font-bold text-red-700">Potholes Logged</p>
+                    <p id="summary-potholes" class="text-lg font-black font-mono text-red-600">0</p>
+                </div>
+                <div class="p-3 rounded-xl bg-amber-50 border border-amber-200">
+                    <p class="text-[10px] uppercase font-bold text-amber-700">Bulk Garbage</p>
+                    <p id="summary-garbage" class="text-lg font-black font-mono text-amber-600">0</p>
+                </div>
+            </div>
+            <p id="summary-frames-note" class="text-xs text-slate-600 text-center mb-4 font-semibold">0 frames scanned with 2-Class ONNX Vision.</p>
+            <button id="btn-close-summary" class="w-full py-2.5 rounded-xl text-sm font-black text-white cursor-pointer transition hover:opacity-90" style="background-color: var(--cornflower-blue);">
+                Done &amp; View Map
+            </button>
+        </div>
+    </div>
+
     <!-- About Portal Modal -->
     <div id="about-modal" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm hidden opacity-0 transition-opacity duration-200">
         <div class="relative max-w-lg w-full rounded-2xl p-6 shadow-2xl border" style="background-color: var(--lemon-yellow-card); border-color: var(--lemon-yellow-border); color: var(--dark-navy);">
@@ -545,6 +577,38 @@
         </div>
     </div>
 
+    <!-- Post-Drive Summary Modal -->
+    <div id="drive-summary-modal" class="fixed inset-0 z-[2100] bg-black/75 backdrop-blur-sm hidden flex items-center justify-center p-4">
+        <div class="glass-card rounded-2xl max-w-md w-full p-6 shadow-2xl border" style="background-color: var(--lemon-yellow-card); border-color: var(--lemon-yellow-border); color: var(--dark-navy);">
+            <div class="flex items-center justify-between mb-3">
+                <h3 class="text-lg font-black font-heading">Drive Scan Summary</h3>
+                <span id="summary-quality-badge" class="px-2.5 py-1 rounded-full text-xs font-black text-white" style="background-color: #10b981;">Score: 100/100</span>
+            </div>
+            <div class="grid grid-cols-2 gap-3 text-center my-4">
+                <div class="p-3 rounded-xl bg-white border" style="border-color: var(--lemon-yellow-border);">
+                    <p class="text-[10px] uppercase font-bold text-slate-500">Distance</p>
+                    <p id="summary-distance" class="text-lg font-black font-mono">0.00 km</p>
+                </div>
+                <div class="p-3 rounded-xl bg-white border" style="border-color: var(--lemon-yellow-border);">
+                    <p class="text-[10px] uppercase font-bold text-slate-500">Duration</p>
+                    <p id="summary-duration" class="text-lg font-black font-mono">00:00</p>
+                </div>
+                <div class="p-3 rounded-xl bg-red-50 border border-red-200">
+                    <p class="text-[10px] uppercase font-bold text-red-700">Potholes Logged</p>
+                    <p id="summary-potholes" class="text-lg font-black font-mono text-red-600">0</p>
+                </div>
+                <div class="p-3 rounded-xl bg-amber-50 border border-amber-200">
+                    <p class="text-[10px] uppercase font-bold text-amber-700">Bulk Garbage</p>
+                    <p id="summary-garbage" class="text-lg font-black font-mono text-amber-600">0</p>
+                </div>
+            </div>
+            <p id="summary-frames-note" class="text-xs text-slate-600 text-center mb-4 font-semibold">0 frames scanned with 2-Class ONNX Vision.</p>
+            <button id="btn-close-summary" class="w-full py-2.5 rounded-xl text-sm font-black text-white cursor-pointer transition hover:opacity-90" style="background-color: var(--cornflower-blue);">
+                Done &amp; View Map
+            </button>
+        </div>
+    </div>
+
     <!-- In-Place Photo Review Modal -->
     <div id="image-review-modal" class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/80 backdrop-blur-sm hidden opacity-0 transition-opacity duration-200">
         <div class="relative max-w-2xl w-full rounded-2xl p-4 sm:p-5 shadow-2xl border flex flex-col max-h-[90vh]" style="background-color: var(--lemon-yellow-card); border-color: var(--lemon-yellow-border); color: var(--dark-navy);">
@@ -567,6 +631,38 @@
                 <span class="text-[11px] font-semibold" style="color: var(--dark-navy-subtle);">Inspect road surface clarity before running AI scan</span>
                 <button id="close-review-modal-btn-2" class="px-4 py-1.5 rounded-xl font-bold text-xs text-white shadow-sm transition hover:opacity-90 w-full sm:w-auto text-center" style="background-color: var(--cornflower-blue);">Done Reviewing</button>
             </div>
+        </div>
+    </div>
+
+    <!-- Post-Drive Summary Modal -->
+    <div id="drive-summary-modal" class="fixed inset-0 z-[2100] bg-black/75 backdrop-blur-sm hidden flex items-center justify-center p-4">
+        <div class="glass-card rounded-2xl max-w-md w-full p-6 shadow-2xl border" style="background-color: var(--lemon-yellow-card); border-color: var(--lemon-yellow-border); color: var(--dark-navy);">
+            <div class="flex items-center justify-between mb-3">
+                <h3 class="text-lg font-black font-heading">Drive Scan Summary</h3>
+                <span id="summary-quality-badge" class="px-2.5 py-1 rounded-full text-xs font-black text-white" style="background-color: #10b981;">Score: 100/100</span>
+            </div>
+            <div class="grid grid-cols-2 gap-3 text-center my-4">
+                <div class="p-3 rounded-xl bg-white border" style="border-color: var(--lemon-yellow-border);">
+                    <p class="text-[10px] uppercase font-bold text-slate-500">Distance</p>
+                    <p id="summary-distance" class="text-lg font-black font-mono">0.00 km</p>
+                </div>
+                <div class="p-3 rounded-xl bg-white border" style="border-color: var(--lemon-yellow-border);">
+                    <p class="text-[10px] uppercase font-bold text-slate-500">Duration</p>
+                    <p id="summary-duration" class="text-lg font-black font-mono">00:00</p>
+                </div>
+                <div class="p-3 rounded-xl bg-red-50 border border-red-200">
+                    <p class="text-[10px] uppercase font-bold text-red-700">Potholes Logged</p>
+                    <p id="summary-potholes" class="text-lg font-black font-mono text-red-600">0</p>
+                </div>
+                <div class="p-3 rounded-xl bg-amber-50 border border-amber-200">
+                    <p class="text-[10px] uppercase font-bold text-amber-700">Bulk Garbage</p>
+                    <p id="summary-garbage" class="text-lg font-black font-mono text-amber-600">0</p>
+                </div>
+            </div>
+            <p id="summary-frames-note" class="text-xs text-slate-600 text-center mb-4 font-semibold">0 frames scanned with 2-Class ONNX Vision.</p>
+            <button id="btn-close-summary" class="w-full py-2.5 rounded-xl text-sm font-black text-white cursor-pointer transition hover:opacity-90" style="background-color: var(--cornflower-blue);">
+                Done &amp; View Map
+            </button>
         </div>
     </div>
 
@@ -620,6 +716,10 @@
                 </div>
 
                 <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                    <span id="dashcam-offline-badge" class="hidden px-2 py-0.5 rounded-full bg-amber-600 text-white text-[9px] font-black">0 Queued</span>
+                    <button id="btn-dashcam-lang" class="px-2 py-1 sm:py-1.5 rounded-lg sm:rounded-xl text-[10px] sm:text-xs font-black bg-slate-800/85 hover:bg-slate-700 text-yellow-300 transition border border-yellow-400/30 cursor-pointer" title="Switch voice alert language (English / Hindi)">
+                        EN
+                    </button>
                     <button id="btn-dashcam-toggle-source" class="px-2.5 py-1 sm:py-1.5 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-bold bg-slate-800/85 hover:bg-slate-700 text-cyan-300 transition border border-cyan-400/30 cursor-pointer">
                         Source ▾
                     </button>
@@ -689,6 +789,38 @@
             <p class="hidden md:block text-center text-[10px] text-slate-400 mt-1.5 font-semibold">
                 Mount phone securely on windshield. Live 2-class ONNX scanning runs automatically while driving.
             </p>
+        </div>
+    </div>
+
+    <!-- Post-Drive Summary Modal -->
+    <div id="drive-summary-modal" class="fixed inset-0 z-[2100] bg-black/75 backdrop-blur-sm hidden flex items-center justify-center p-4">
+        <div class="glass-card rounded-2xl max-w-md w-full p-6 shadow-2xl border" style="background-color: var(--lemon-yellow-card); border-color: var(--lemon-yellow-border); color: var(--dark-navy);">
+            <div class="flex items-center justify-between mb-3">
+                <h3 class="text-lg font-black font-heading">Drive Scan Summary</h3>
+                <span id="summary-quality-badge" class="px-2.5 py-1 rounded-full text-xs font-black text-white" style="background-color: #10b981;">Score: 100/100</span>
+            </div>
+            <div class="grid grid-cols-2 gap-3 text-center my-4">
+                <div class="p-3 rounded-xl bg-white border" style="border-color: var(--lemon-yellow-border);">
+                    <p class="text-[10px] uppercase font-bold text-slate-500">Distance</p>
+                    <p id="summary-distance" class="text-lg font-black font-mono">0.00 km</p>
+                </div>
+                <div class="p-3 rounded-xl bg-white border" style="border-color: var(--lemon-yellow-border);">
+                    <p class="text-[10px] uppercase font-bold text-slate-500">Duration</p>
+                    <p id="summary-duration" class="text-lg font-black font-mono">00:00</p>
+                </div>
+                <div class="p-3 rounded-xl bg-red-50 border border-red-200">
+                    <p class="text-[10px] uppercase font-bold text-red-700">Potholes Logged</p>
+                    <p id="summary-potholes" class="text-lg font-black font-mono text-red-600">0</p>
+                </div>
+                <div class="p-3 rounded-xl bg-amber-50 border border-amber-200">
+                    <p class="text-[10px] uppercase font-bold text-amber-700">Bulk Garbage</p>
+                    <p id="summary-garbage" class="text-lg font-black font-mono text-amber-600">0</p>
+                </div>
+            </div>
+            <p id="summary-frames-note" class="text-xs text-slate-600 text-center mb-4 font-semibold">0 frames scanned with 2-Class ONNX Vision.</p>
+            <button id="btn-close-summary" class="w-full py-2.5 rounded-xl text-sm font-black text-white cursor-pointer transition hover:opacity-90" style="background-color: var(--cornflower-blue);">
+                Done &amp; View Map
+            </button>
         </div>
     </div>
 
@@ -785,11 +917,14 @@
             }
         }
 
-        // Voice alert via SpeechSynthesis
-        function speakHazardWarning(text) {
+        // Voice alert via SpeechSynthesis (English + Hindi)
+        let voiceLang = 'en';
+        function speakHazardWarning(textEn, textHi = null) {
             if ('speechSynthesis' in window && audioAlertsEnabled) {
                 window.speechSynthesis.cancel();
-                const utter = new SpeechSynthesisUtterance(text);
+                const isHindi = voiceLang === 'hi' && textHi;
+                const utter = new SpeechSynthesisUtterance(isHindi ? textHi : textEn);
+                utter.lang = isHindi ? 'hi-IN' : 'en-US';
                 utter.rate = 1.05;
                 utter.pitch = 1.05;
                 window.speechSynthesis.speak(utter);
@@ -842,9 +977,14 @@
                 if (!alertedPotholeIds.has(nearestReport.id)) {
                     alertedPotholeIds.add(nearestReport.id);
                     playHazardChime();
-                    speakHazardWarning(isGarbage
-                        ? `Caution: Bulk garbage dump ahead in ${Math.round(minDistance)} meters.`
-                        : `Caution: High severity road defect ahead in ${Math.round(minDistance)} meters.`);
+                    speakHazardWarning(
+                        isGarbage
+                            ? `Caution: Bulk garbage dump ahead in ${Math.round(minDistance)} meters.`
+                            : `Caution: High severity road defect ahead in ${Math.round(minDistance)} meters.`,
+                        isGarbage
+                            ? `सावधान, ${Math.round(minDistance)} मीटर आगे कचरे का ढेर है।`
+                            : `सावधान, ${Math.round(minDistance)} मीटर आगे सड़क पर बड़ा गड्ढा है।`
+                    );
                 }
                 
                 if (proximityHud && currentDisplayedHazardId !== nearestReport.id) {
@@ -1125,6 +1265,18 @@
             if (speedEl) speedEl.textContent = `${currentSpeedKmh} km/h`;
             const gpsEl = document.getElementById('dashcam-gps-display');
             if (gpsEl) gpsEl.textContent = `GPS: ${latitude.toFixed(4)}, ${longitude.toFixed(4)} (±${Math.round(accuracy)}m)`;
+
+            // Accumulate drive distance while Dashcam Mode is open
+            const dashcamModal = document.getElementById('dashcam-modal');
+            if (dashcamModal && !dashcamModal.classList.contains('hidden')) {
+                if (dashcamLastGpsPoint) {
+                    const stepMeters = getDistanceMeters(dashcamLastGpsPoint.lat, dashcamLastGpsPoint.lon, latitude, longitude);
+                    if (stepMeters >= 3 && stepMeters <= 250) {
+                        dashcamDistanceMeters += stepMeters;
+                    }
+                }
+                dashcamLastGpsPoint = { lat: latitude, lon: longitude };
+            }
 
             // Continuous 50-meter proximity hazard alerts
             checkProximityHazards(latitude, longitude);
@@ -1607,8 +1759,100 @@
 
         let activeDashcamMode = 'camera'; // 'camera' | 'stream-img' | 'stream-video' | 'file'
         let dashcamFileObjectUrl = null;
+        let dashcamWakeLock = null;
+        let dashcamDistanceMeters = 0;
+        let dashcamLastGpsPoint = null;
+        let dashcamPotholesLogged = 0;
+        let dashcamGarbageLogged = 0;
+        const consecutiveHits = { pothole: 0, bulk_garbage: 0 };
         const lastReportTimestamps = { pothole: 0, bulk_garbage: 0 };
         const DASHCAM_REPORT_COOLDOWN_MS = 6000;
+
+        // Screen Wake Lock so windshield-mounted phone stays awake
+        async function requestDashcamWakeLock() {
+            try {
+                if ('wakeLock' in navigator) {
+                    dashcamWakeLock = await navigator.wakeLock.request('screen');
+                }
+            } catch (err) {
+                console.warn('Wake Lock unavailable:', err.message);
+            }
+        }
+        function releaseDashcamWakeLock() {
+            if (dashcamWakeLock) {
+                dashcamWakeLock.release().catch(() => {});
+                dashcamWakeLock = null;
+            }
+        }
+
+        // Offline IndexedDB Queue for dead cellular zones
+        const OfflineQueue = {
+            dbPromise: null,
+            open() {
+                if (this.dbPromise) return this.dbPromise;
+                this.dbPromise = new Promise((resolve, reject) => {
+                    const req = indexedDB.open('geopothole_offline_db', 1);
+                    req.onupgradeneeded = (e) => {
+                        e.target.result.createObjectStore('pending_reports', { keyPath: 'id', autoIncrement: true });
+                    };
+                    req.onsuccess = (e) => resolve(e.target.result);
+                    req.onerror = (e) => reject(e.target.error);
+                });
+                return this.dbPromise;
+            },
+            async enqueue(payload) {
+                try {
+                    const db = await this.open();
+                    const tx = db.transaction('pending_reports', 'readwrite');
+                    tx.objectStore('pending_reports').add({ payload, createdAt: Date.now() });
+                    await new Promise(r => { tx.oncomplete = r; });
+                    this.updateBadge();
+                } catch (e) { console.warn('Offline queue save failed:', e.message); }
+            },
+            async getAll() {
+                const db = await this.open();
+                return new Promise((resolve) => {
+                    const tx = db.transaction('pending_reports', 'readonly');
+                    const req = tx.objectStore('pending_reports').getAll();
+                    req.onsuccess = () => resolve(req.result || []);
+                    req.onerror = () => resolve([]);
+                });
+            },
+            async remove(id) {
+                const db = await this.open();
+                const tx = db.transaction('pending_reports', 'readwrite');
+                tx.objectStore('pending_reports').delete(id);
+                await new Promise(r => { tx.oncomplete = r; });
+            },
+            async updateBadge() {
+                const items = await this.getAll().catch(() => []);
+                const badge = document.getElementById('dashcam-offline-badge');
+                if (!badge) return;
+                if (items.length > 0) {
+                    badge.textContent = `${items.length} Queued`;
+                    badge.classList.remove('hidden');
+                } else {
+                    badge.classList.add('hidden');
+                }
+            },
+            async flush() {
+                if (!navigator.onLine) return;
+                const items = await this.getAll().catch(() => []);
+                for (const item of items) {
+                    try {
+                        const res = await fetch('/api/submitReport', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(item.payload)
+                        });
+                        if (res.ok) await this.remove(item.id);
+                    } catch { break; }
+                }
+                await this.updateBadge();
+            }
+        };
+        window.addEventListener('online', () => OfflineQueue.flush());
+        OfflineQueue.flush();
 
         async function populateVideoDevices() {
             if (!navigator.mediaDevices?.enumerateDevices || !dashcamDeviceSelect) return;
@@ -1745,9 +1989,17 @@
             dashcamSeconds = 0;
             dashcamFramesCount = 0;
             dashcamHazardsCount = 0;
+            dashcamDistanceMeters = 0;
+            dashcamLastGpsPoint = null;
+            dashcamPotholesLogged = 0;
+            dashcamGarbageLogged = 0;
+            consecutiveHits.pothole = 0;
+            consecutiveHits.bulk_garbage = 0;
             document.getElementById('dashcam-frames-count').textContent = '0';
             document.getElementById('dashcam-hazards-count').textContent = '0';
             document.getElementById('dashcam-timer').textContent = '00:00';
+            requestDashcamWakeLock();
+            OfflineQueue.updateBadge();
 
             if (dashcamTimerId) clearInterval(dashcamTimerId);
             dashcamTimerId = setInterval(() => {
@@ -1801,6 +2053,24 @@
 
         async function submitDashcamHazardInBackground({ frameBase64, loc, isManual, detections, hazardCategory, targetWidth, targetHeight }) {
             if (isUploadingDashcamReport && !isManual) return;
+
+            const payload = {
+                image: frameBase64,
+                location: loc,
+                forceSubmit: isManual,
+                source: isManual ? 'dashcam_manual' : 'dashcam_auto',
+                detections,
+                hazardCategory,
+                imageWidth: targetWidth,
+                imageHeight: targetHeight
+            };
+
+            if (!navigator.onLine) {
+                await OfflineQueue.enqueue(payload);
+                showDashcamToast('Offline: Hazard queued & will auto-sync when online', 2500);
+                return;
+            }
+
             isUploadingDashcamReport = true;
             const controller = new AbortController();
             const timeoutId = setTimeout(() => controller.abort(), 20000);
@@ -1810,16 +2080,7 @@
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     signal: controller.signal,
-                    body: JSON.stringify({
-                        image: frameBase64,
-                        location: loc,
-                        forceSubmit: isManual,
-                        source: isManual ? 'dashcam_manual' : 'dashcam_auto',
-                        detections,
-                        hazardCategory,
-                        imageWidth: targetWidth,
-                        imageHeight: targetHeight
-                    })
+                    body: JSON.stringify(payload)
                 });
                 const data = await res.json();
 
@@ -1837,12 +2098,20 @@
                     if (hazardsEl) hazardsEl.textContent = dashcamHazardsCount;
                     playHazardChime();
                     const isGarbage = (data.hazardCategory || hazardCategory) === 'bulk_garbage';
+                    if (isGarbage) dashcamGarbageLogged++;
+                    else dashcamPotholesLogged++;
                     const sev = data.assessment?.severity || '6';
                     if (isGarbage) {
-                        speakHazardWarning('Bulk garbage dump detected and logged to sanitation.');
+                        speakHazardWarning(
+                            'Bulk garbage dump detected and logged to sanitation.',
+                            'कचरे का ढेर मिला है और स्वच्छता विभाग को भेज दिया गया है।'
+                        );
                         showDashcamToast(`🗑️ BULK GARBAGE DETECTED (Severity ${sev}/10) - Logged to Sanitation`, 3500);
                     } else {
-                        speakHazardWarning('Pothole detected and logged.');
+                        speakHazardWarning(
+                            'Pothole detected and logged.',
+                            'सड़क पर गड्ढा मिला है और रिपोर्ट दर्ज कर दी गई है।'
+                        );
                         showDashcamToast(`⚠️ POTHOLE DETECTED (Severity ${sev}/10) - Logged to Database`, 3500);
                     }
                     loadMapMarkers();
@@ -1853,8 +2122,9 @@
                     showDashcamToast(data.message || "Frame analyzed - No active hazard", 2500);
                 }
             } catch (err) {
-                console.warn("Dashcam upload error:", err.message);
-                if (isManual) showDashcamToast("Report upload timed out or failed.", 2500);
+                console.warn("Dashcam upload error, queuing offline:", err.message);
+                await OfflineQueue.enqueue(payload);
+                if (isManual) showDashcamToast("Network error — hazard queued offline for auto-sync.", 2500);
             } finally {
                 clearTimeout(timeoutId);
                 isUploadingDashcamReport = false;
@@ -1896,16 +2166,26 @@
                     window.HazardDetector.drawDetectionsOverlay(overlayCanvas, detections, targetWidth, targetHeight);
                 }
 
-                // If local ONNX model is active and nothing was detected on auto-scan, skip network upload completely!
+                // If local ONNX model is active and nothing was detected on auto-scan, reset 2-frame counters & skip upload
                 if (modelReady && detections.length === 0 && !isManual) {
+                    consecutiveHits.pothole = 0;
+                    consecutiveHits.bulk_garbage = 0;
                     return;
                 }
 
-                // Determine primary detected category & apply cooldown per category so we don't spam backend
+                // 2-Frame Confirmation Filter (cuts single-frame false positives unless confidence >= 70% or manual)
                 let hazardCategory = 'pothole';
                 if (detections.length > 0) {
                     const top = [...detections].sort((a, b) => b.confidence - a.confidence)[0];
                     hazardCategory = top.class;
+                    consecutiveHits[hazardCategory] = (consecutiveHits[hazardCategory] || 0) + 1;
+                    const otherCat = hazardCategory === 'pothole' ? 'bulk_garbage' : 'pothole';
+                    consecutiveHits[otherCat] = 0;
+
+                    if (!isManual && consecutiveHits[hazardCategory] < 2 && top.confidence < 0.70) {
+                        return;
+                    }
+
                     const now = Date.now();
                     if (!isManual && (now - (lastReportTimestamps[hazardCategory] || 0) < DASHCAM_REPORT_COOLDOWN_MS)) {
                         return;
@@ -1955,12 +2235,45 @@
             const dashcamModal = document.getElementById('dashcam-modal');
             if (dashcamModal) dashcamModal.classList.add('hidden');
             clearActiveVideoSource();
+            releaseDashcamWakeLock();
             if (dashcamIntervalId) clearTimeout(dashcamIntervalId);
             if (dashcamTimerId) clearInterval(dashcamTimerId);
             dashcamIntervalId = null;
             dashcamTimerId = null;
             loadMapMarkers();
+
+            // Show Post-Drive Summary if at least 1 frame was scanned
+            if (dashcamFramesCount > 0) {
+                const summaryModal = document.getElementById('drive-summary-modal');
+                const km = (dashcamDistanceMeters / 1000).toFixed(2);
+                const mins = String(Math.floor(dashcamSeconds / 60)).padStart(2, '0');
+                const secs = String(dashcamSeconds % 60).padStart(2, '0');
+                const totalHazards = dashcamPotholesLogged + dashcamGarbageLogged;
+                const qualityScore = Math.max(20, 100 - totalHazards * 8);
+
+                document.getElementById('summary-distance').textContent = `${km} km`;
+                document.getElementById('summary-duration').textContent = `${mins}:${secs}`;
+                document.getElementById('summary-potholes').textContent = dashcamPotholesLogged;
+                document.getElementById('summary-garbage').textContent = dashcamGarbageLogged;
+                document.getElementById('summary-frames-note').textContent = `${dashcamFramesCount} frames scanned with 2-Class ONNX Vision.`;
+                const badge = document.getElementById('summary-quality-badge');
+                if (badge) {
+                    badge.textContent = `Road Score: ${qualityScore}/100`;
+                    badge.style.backgroundColor = qualityScore >= 80 ? '#10b981' : (qualityScore >= 55 ? '#f59e0b' : '#dc143c');
+                }
+                summaryModal?.classList.remove('hidden');
+            }
         }
+
+        document.getElementById('btn-close-summary')?.addEventListener('click', () => {
+            document.getElementById('drive-summary-modal')?.classList.add('hidden');
+        });
+
+        document.getElementById('btn-dashcam-lang')?.addEventListener('click', (e) => {
+            voiceLang = voiceLang === 'en' ? 'hi' : 'en';
+            e.currentTarget.textContent = voiceLang.toUpperCase();
+            showDashcamToast(voiceLang === 'hi' ? 'Voice Alerts: Hindi (हिंदी)' : 'Voice Alerts: English', 2000);
+        });
 
         const btnDashcamToggleSource = document.getElementById('btn-dashcam-toggle-source');
         const dashcamSourcePanel = document.getElementById('dashcam-source-panel');

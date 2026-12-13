@@ -217,8 +217,14 @@
             <div class="p-5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b" style="border-color: var(--lemon-yellow-border);">
                 <h2 class="text-base font-black font-heading" style="color: var(--dark-navy);">Incident Logs & Maintenance Records</h2>
                 
-                <!-- Filter Tabs (Status & Category) -->
+                <!-- Filter Tabs (Status, Category, Priority Sort & CSV Export) -->
                 <div class="flex flex-wrap items-center gap-2">
+                    <button id="btn-priority-sort" class="px-2.5 py-1.5 rounded-lg border text-xs font-extrabold cursor-pointer transition" style="background-color: #ffffff; border-color: var(--lemon-yellow-border); color: var(--dark-navy);" title="Rank by Severity × Confirmations">
+                        Priority Queue: OFF
+                    </button>
+                    <button id="btn-export-csv" class="px-2.5 py-1.5 rounded-lg text-xs font-extrabold text-white cursor-pointer transition hover:opacity-90" style="background-color: #10b981;">
+                        Export CSV
+                    </button>
                     <div class="flex rounded-lg p-1 border gap-1 text-xs font-bold" style="background-color: var(--lemon-yellow-accent); border-color: var(--lemon-yellow-border);">
                         <button data-cat="all" class="btn-cat-tab px-2.5 py-1.5 rounded-md active" style="background-color: var(--cornflower-blue); color: #ffffff;">All Hazards</button>
                         <button data-cat="pothole" class="btn-cat-tab px-2.5 py-1.5 rounded-md">Potholes</button>
@@ -379,6 +385,50 @@
         });
 
         let activeCategoryFilter = 'all';
+        let isPrioritySort = false;
+        let lastFilteredReports = [];
+
+        document.getElementById('btn-priority-sort')?.addEventListener('click', (e) => {
+            isPrioritySort = !isPrioritySort;
+            const btn = e.currentTarget;
+            btn.textContent = isPrioritySort ? 'Priority Queue: ON' : 'Priority Queue: OFF';
+            btn.style.backgroundColor = isPrioritySort ? 'var(--crimson-red)' : '#ffffff';
+            btn.style.color = isPrioritySort ? '#ffffff' : 'var(--dark-navy)';
+            applyFilterAndRender();
+        });
+
+        document.getElementById('btn-export-csv')?.addEventListener('click', () => {
+            const rows = lastFilteredReports || [];
+            if (rows.length === 0) {
+                alert('No reports to export.');
+                return;
+            }
+            const headers = ['ID', 'Category', 'Address', 'Latitude', 'Longitude', 'Severity', 'Confirmations', 'Status', 'EstimatedCost', 'Weather'];
+            const escapeCsv = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+            const csvLines = [
+                headers.join(','),
+                ...rows.map(r => [
+                    r.id,
+                    r.hazardCategory || 'pothole',
+                    r.address || '',
+                    r.latitude || '',
+                    r.longitude || '',
+                    r.severity || '',
+                    r.confirmations || 1,
+                    r.status || 'Submitted',
+                    r.estimatedCost || '',
+                    r.weather || ''
+                ].map(escapeCsv).join(','))
+            ];
+            const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `road-hazards-dispatch-${new Date().toISOString().slice(0, 10)}.csv`;
+            a.click();
+            URL.revokeObjectURL(url);
+        });
+
         document.querySelectorAll('.btn-cat-tab').forEach(btn => {
             btn.addEventListener('click', () => {
                 document.querySelectorAll('.btn-cat-tab').forEach(b => {
@@ -395,13 +445,23 @@
         });
 
         function applyFilterAndRender() {
-            let filtered = reportsData;
+            let filtered = [...reportsData];
             if (activeCategoryFilter !== 'all') {
                 filtered = filtered.filter(r => (r.hazardCategory || 'pothole') === activeCategoryFilter);
             }
             if (activeFilter !== 'all') {
                 filtered = filtered.filter(r => r.status === activeFilter);
             }
+            if (isPrioritySort) {
+                filtered.sort((a, b) => {
+                    if (a.status === 'Repaired' && b.status !== 'Repaired') return 1;
+                    if (b.status === 'Repaired' && a.status !== 'Repaired') return -1;
+                    const scoreA = (parseFloat(a.severity) || 5) * (a.confirmations || 1);
+                    const scoreB = (parseFloat(b.severity) || 5) * (b.confirmations || 1);
+                    return scoreB - scoreA;
+                });
+            }
+            lastFilteredReports = filtered;
             renderTable(filtered);
             renderAdminMapLayers(filtered);
         }
@@ -474,6 +534,9 @@
                                 <option ${report.status === 'Repaired' ? 'selected' : ''}>Repaired</option>
                             </select>
                             
+                            <button class="btn-fix-label p-1.5 text-amber-700 hover:text-amber-800 bg-amber-50 border border-amber-200 rounded-lg text-[10px] font-bold transition cursor-pointer" data-id="${report.id}" data-next-cat="${isGarbage ? 'pothole' : 'bulk_garbage'}" title="Switch between Pothole & Bulk Garbage">
+                                ${isGarbage ? 'Mark Pothole' : 'Mark Garbage'}
+                            </button>
                             <button class="btn-locate p-1.5 text-blue-600 hover:text-blue-700 bg-slate-50 border border-slate-200 hover:border-blue-500/30 rounded-lg text-[10px] font-bold flex items-center gap-1 transition" data-lat="${report.latitude}" data-lon="${report.longitude}">
                                 <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"></path></svg>
                                 <span>Locate</span>
@@ -607,6 +670,23 @@
             const thumb = e.target.closest('.admin-thumbnail');
             if (thumb) {
                 openModal(thumb.dataset.img, thumb.dataset.address);
+                return;
+            }
+
+            const fixLabelBtn = e.target.closest('.btn-fix-label');
+            if (fixLabelBtn) {
+                const reportId = fixLabelBtn.dataset.id;
+                const newCategory = fixLabelBtn.dataset.nextCat;
+                fetch('/api/updateReportStatus', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ reportId, newCategory })
+                })
+                .then(res => {
+                    if (!res.ok) throw new Error('Failed to update label');
+                    loadDashboardData();
+                })
+                .catch(err => alert(err.message));
                 return;
             }
 

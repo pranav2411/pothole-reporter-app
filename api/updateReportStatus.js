@@ -35,24 +35,36 @@ export default async function handler(request, response) {
     }
 
     try {
-        const { reportId, newStatus } = request.body;
+        const { reportId, newStatus, newCategory } = request.body;
 
-        if (!reportId || !newStatus) {
-            return response.status(400).json({ message: 'Missing reportId or newStatus.' });
+        if (!reportId || (!newStatus && !newCategory)) {
+            return response.status(400).json({ message: 'Missing reportId or update fields.' });
         }
-        
-        // In a real production app, you would verify an admin auth token here
-        // For now, we are allowing the update to proceed.
 
-        const validStatuses = ['Submitted', 'In Review', 'Repaired'];
-        if (!validStatuses.includes(newStatus)) {
-            return response.status(400).json({ message: 'Invalid status provided.' });
+        const updates = {};
+
+        if (newStatus) {
+            const validStatuses = ['Submitted', 'In Review', 'Repaired'];
+            if (!validStatuses.includes(newStatus)) {
+                return response.status(400).json({ message: 'Invalid status provided.' });
+            }
+            updates.status = newStatus;
+        }
+
+        if (newCategory) {
+            const validCategories = ['pothole', 'bulk_garbage'];
+            if (!validCategories.includes(newCategory)) {
+                return response.status(400).json({ message: 'Invalid hazard category provided.' });
+            }
+            updates.hazardCategory = newCategory;
+            updates.potholeType = newCategory === 'bulk_garbage' ? 'Bulk Garbage Dump' : 'Road Surface Defect';
+            updates.labelCorrectedAt = new Date();
         }
 
         const reportRef = db.collection('reports').doc(reportId);
-        await reportRef.update({ status: newStatus });
+        await reportRef.update(updates);
 
-        return response.status(200).json({ message: 'Status updated successfully.' });
+        return response.status(200).json({ message: 'Report updated successfully.', updates });
 
     } catch (error) {
         console.error("Error updating report status:", error);
