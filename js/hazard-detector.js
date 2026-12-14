@@ -73,9 +73,15 @@
                 return false;
             }
 
-            session = await global.ort.InferenceSession.create(MODEL_URL, {
-                executionProviders: ['wasm']
-            });
+            try {
+                session = await global.ort.InferenceSession.create(MODEL_URL, {
+                    executionProviders: ['webgpu', 'wasm']
+                });
+            } catch (webgpuErr) {
+                session = await global.ort.InferenceSession.create(MODEL_URL, {
+                    executionProviders: ['wasm']
+                });
+            }
             modelStatus = 'ready';
             console.log('[HazardDetector] Custom 4-class ONNX model loaded.');
             return true;

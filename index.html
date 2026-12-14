@@ -2042,9 +2042,9 @@
         let currentSpeedKmh = 0;
 
         function getAdaptiveScanDelayMs() {
-            if (currentSpeedKmh >= 45) return 350;  // ~2.8 scans/sec for fast roads
-            if (currentSpeedKmh >= 20) return 500;  // 2 scans/sec for city driving
-            return 1000;                            // 1 scan/sec when slow or parked
+            if (currentSpeedKmh >= 45) return 50;   // Max FPS back-to-back scanning on highways
+            if (currentSpeedKmh >= 20) return 120;  // High-FPS scanning for city driving
+            return 350;                             // ~2-3 FPS when slow or stationary
         }
 
         function scheduleNextDashcamScan() {
