@@ -1,10 +1,11 @@
-const CACHE_NAME = 'geopothole-cache-v6';
+const CACHE_NAME = 'geopothole-cache-v7';
 const ASSETS_TO_CACHE = [
   '/manifest.json',
   '/icon-192.png',
   '/icon-512.png',
   '/js/hazard-detector.js',
-  '/js/road-grid-scanner.js'
+  '/js/road-grid-scanner.js',
+  '/js/yolo-worker.js'
 ];
 
 // Install Event: Activate immediately

@@ -25,12 +25,20 @@
     const IOU_THRESHOLD = 0.45;
 
     let session = null;
+    let worker = null;
+    let workerReady = false;
+    let workerInitPromise = null;
+    let reqCounter = 0;
+    const pendingCallbacks = new Map();
+
     let loadAttempted = false;
     let modelStatus = 'idle'; // 'idle' | 'loading' | 'ready' | 'missing' | 'error'
     let offscreenCanvas = null;
     let offscreenCtx = null;
     let roiCanvas = null;
     let roiCtx = null;
+    let transferCanvas = null;
+    let transferCtx = null;
 
     function ensureOffscreenCanvas() {
         if (!offscreenCanvas) {
@@ -55,41 +63,84 @@
     }
 
     async function initHazardModel() {
-        if (session) return true;
+        if (workerReady || session) return true;
+        if (workerInitPromise) return workerInitPromise;
         if (loadAttempted && modelStatus === 'missing') return false;
-        if (typeof global.ort === 'undefined') {
-            modelStatus = 'error';
-            return false;
-        }
 
         loadAttempted = true;
         modelStatus = 'loading';
 
-        try {
-            const headRes = await fetch(MODEL_URL, { method: 'HEAD' });
-            if (!headRes.ok) {
-                modelStatus = 'missing';
-                console.warn('[HazardDetector] Custom model not found at', MODEL_URL);
+        workerInitPromise = (async () => {
+            try {
+                const headRes = await fetch(MODEL_URL, { method: 'HEAD' });
+                if (!headRes.ok) {
+                    modelStatus = 'missing';
+                    console.warn('[HazardDetector] Custom model not found at', MODEL_URL);
+                    return false;
+                }
+
+                // Prefer background Web Worker so live video & MediaRecorder never lag
+                if (typeof global.Worker !== 'undefined') {
+                    const ok = await new Promise((resolve) => {
+                        try {
+                            worker = new global.Worker('/js/yolo-worker.js');
+                            worker.onmessage = (e) => {
+                                const msg = e.data;
+                                if (msg.type === 'ready') {
+                                    workerReady = Boolean(msg.ok);
+                                    modelStatus = workerReady ? 'ready' : 'error';
+                                    resolve(workerReady);
+                                } else if (msg.type === 'result') {
+                                    const cb = pendingCallbacks.get(msg.id);
+                                    if (cb) {
+                                        pendingCallbacks.delete(msg.id);
+                                        cb(msg.detections || []);
+                                    }
+                                } else if (msg.type === 'error') {
+                                    console.warn('[HazardDetector Worker]', msg.error);
+                                    resolve(false);
+                                }
+                            };
+                            worker.onerror = (err) => {
+                                console.warn('[HazardDetector Worker error]', err.message);
+                                resolve(false);
+                            };
+                            worker.postMessage({ type: 'init', modelUrl: MODEL_URL });
+                        } catch {
+                            resolve(false);
+                        }
+                    });
+                    if (ok) {
+                        console.log('[HazardDetector] Custom 4-class ONNX model loaded in Web Worker.');
+                        return true;
+                    }
+                    worker = null;
+                }
+
+                if (typeof global.ort === 'undefined') {
+                    modelStatus = 'error';
+                    return false;
+                }
+                try {
+                    session = await global.ort.InferenceSession.create(MODEL_URL, {
+                        executionProviders: ['webgpu', 'wasm']
+                    });
+                } catch {
+                    session = await global.ort.InferenceSession.create(MODEL_URL, {
+                        executionProviders: ['wasm']
+                    });
+                }
+                modelStatus = 'ready';
+                console.log('[HazardDetector] Custom 4-class ONNX model loaded on main thread.');
+                return true;
+            } catch (err) {
+                modelStatus = 'error';
+                console.warn('[HazardDetector] Failed to load ONNX model:', err.message);
                 return false;
             }
+        })();
 
-            try {
-                session = await global.ort.InferenceSession.create(MODEL_URL, {
-                    executionProviders: ['webgpu', 'wasm']
-                });
-            } catch (webgpuErr) {
-                session = await global.ort.InferenceSession.create(MODEL_URL, {
-                    executionProviders: ['wasm']
-                });
-            }
-            modelStatus = 'ready';
-            console.log('[HazardDetector] Custom 4-class ONNX model loaded.');
-            return true;
-        } catch (err) {
-            modelStatus = 'error';
-            console.warn('[HazardDetector] Failed to load ONNX model:', err.message);
-            return false;
-        }
+        return workerInitPromise;
     }
 
     function getModelStatus() {
@@ -242,13 +293,61 @@
 
     async function detectHazards(sourceEl, targetW, targetH, options = {}) {
         const ready = await initHazardModel();
-        if (!ready || !session) {
+        if (!ready) {
+            return { modelReady: false, detections: [] };
+        }
+
+        const srcW = sourceEl.videoWidth || sourceEl.naturalWidth || sourceEl.width || targetW;
+        const srcH = sourceEl.videoHeight || sourceEl.naturalHeight || sourceEl.height || targetH;
+
+        // Offload inference to background Web Worker (zero-copy Transferable buffer)
+        if (workerReady && worker) {
+            try {
+                if (!transferCanvas) {
+                    transferCanvas = document.createElement('canvas');
+                    transferCtx = transferCanvas.getContext('2d', { willReadFrequently: true });
+                }
+                if (transferCanvas.width !== targetW || transferCanvas.height !== targetH) {
+                    transferCanvas.width = targetW;
+                    transferCanvas.height = targetH;
+                }
+                transferCtx.drawImage(sourceEl, 0, 0, targetW, targetH);
+                const imgData = transferCtx.getImageData(0, 0, targetW, targetH);
+                const buffer = imgData.data.buffer;
+
+                const detections = await new Promise((resolve) => {
+                    const id = ++reqCounter;
+                    const timer = setTimeout(() => {
+                        pendingCallbacks.delete(id);
+                        resolve([]);
+                    }, 5000);
+                    pendingCallbacks.set(id, (dets) => {
+                        clearTimeout(timer);
+                        resolve(dets);
+                    });
+                    worker.postMessage({
+                        type: 'infer',
+                        id,
+                        rgbaBuffer: buffer,
+                        srcW: targetW,
+                        srcH: targetH,
+                        targetW,
+                        targetH,
+                        useRoadROI: Boolean(options.useRoadROI)
+                    }, [buffer]);
+                });
+                return { modelReady: true, detections };
+            } catch (err) {
+                console.warn('[HazardDetector] Worker inference error:', err.message);
+                return { modelReady: true, detections: [] };
+            }
+        }
+
+        if (!session) {
             return { modelReady: false, detections: [] };
         }
 
         try {
-            const srcW = sourceEl.videoWidth || sourceEl.naturalWidth || sourceEl.width || targetW;
-            const srcH = sourceEl.videoHeight || sourceEl.naturalHeight || sourceEl.height || targetH;
             const prep = preprocess(sourceEl, srcW, srcH, Boolean(options.useRoadROI));
             const inputName = session.inputNames[0];
             const outputs = await session.run({ [inputName]: prep.tensor });

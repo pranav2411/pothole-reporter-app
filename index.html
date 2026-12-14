@@ -1985,7 +1985,7 @@
             const mime = pickSupportedVideoMime();
             lastRecordedMimeType = mime || 'video/webm';
             try {
-                dashcamRecorder = mime ? new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 1500000 }) : new MediaRecorder(stream);
+                dashcamRecorder = mime ? new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 1000000 }) : new MediaRecorder(stream);
                 dashcamRecorder.ondataavailable = (ev) => {
                     if (ev.data && ev.data.size > 0) {
                         dashcamRecordedChunks.push(ev.data);
@@ -2312,7 +2312,7 @@
                 }
                 dashcamCanvas.width = targetWidth;
                 dashcamCanvas.height = targetHeight;
-                const ctx = dashcamCanvas.getContext('2d');
+                const ctx = dashcamCanvas.getContext('2d', { willReadFrequently: true });
                 ctx.drawImage(source.el, 0, 0, targetWidth, targetHeight);
 
                 // 1. Run local 4-class ONNX inference with Road ROI Zoom (2x pixel detail) + 6x8 Road Grid Scanner
