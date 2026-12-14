@@ -303,16 +303,22 @@
         // Offload inference to background Web Worker (zero-copy Transferable buffer)
         if (workerReady && worker) {
             try {
-                if (!transferCanvas) {
-                    transferCanvas = document.createElement('canvas');
-                    transferCtx = transferCanvas.getContext('2d', { willReadFrequently: true });
+                let imgData;
+                if (sourceEl instanceof HTMLCanvasElement && sourceEl.width === targetW && sourceEl.height === targetH) {
+                    const sCtx = sourceEl.getContext('2d', { willReadFrequently: true });
+                    imgData = sCtx.getImageData(0, 0, targetW, targetH);
+                } else {
+                    if (!transferCanvas) {
+                        transferCanvas = document.createElement('canvas');
+                        transferCtx = transferCanvas.getContext('2d', { willReadFrequently: true });
+                    }
+                    if (transferCanvas.width !== targetW || transferCanvas.height !== targetH) {
+                        transferCanvas.width = targetW;
+                        transferCanvas.height = targetH;
+                    }
+                    transferCtx.drawImage(sourceEl, 0, 0, targetW, targetH);
+                    imgData = transferCtx.getImageData(0, 0, targetW, targetH);
                 }
-                if (transferCanvas.width !== targetW || transferCanvas.height !== targetH) {
-                    transferCanvas.width = targetW;
-                    transferCanvas.height = targetH;
-                }
-                transferCtx.drawImage(sourceEl, 0, 0, targetW, targetH);
-                const imgData = transferCtx.getImageData(0, 0, targetW, targetH);
                 const buffer = imgData.data.buffer;
 
                 const detections = await new Promise((resolve) => {

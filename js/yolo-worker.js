@@ -5,6 +5,11 @@
  */
 importScripts('https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js');
 
+// Keep WASM on 1 dedicated background thread so CPU cores stay free for MediaRecorder & smooth 60fps video
+if (typeof ort !== 'undefined' && ort.env?.wasm) {
+    ort.env.wasm.numThreads = 1;
+}
+
 const INPUT_SIZE = 640;
 const CLASSES = ['pothole', 'bulk_garbage', 'waterlogging', 'open_manhole'];
 const CONF_THRESHOLD = 0.25;

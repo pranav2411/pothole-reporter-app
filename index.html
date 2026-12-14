@@ -1985,7 +1985,7 @@
             const mime = pickSupportedVideoMime();
             lastRecordedMimeType = mime || 'video/webm';
             try {
-                dashcamRecorder = mime ? new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 1000000 }) : new MediaRecorder(stream);
+                dashcamRecorder = mime ? new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 750000 }) : new MediaRecorder(stream);
                 dashcamRecorder.ondataavailable = (ev) => {
                     if (ev.data && ev.data.size > 0) {
                         dashcamRecordedChunks.push(ev.data);
@@ -1994,7 +1994,7 @@
                         }
                     }
                 };
-                dashcamRecorder.start(5000); // 5-second safety chunks
+                dashcamRecorder.start(10000); // 10-second chunks for lag-free encoding
                 updateRecButtonUI(true);
             } catch (err) {
                 console.warn('MediaRecorder unavailable:', err.message);
@@ -2066,8 +2066,8 @@
             if (!dashcamVideo) return;
 
             const constraints = deviceId
-                ? { video: { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }
-                : { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false };
+                ? { video: { deviceId: { exact: deviceId }, width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 24, max: 30 } }, audio: false }
+                : { video: { facingMode: { ideal: 'environment' }, width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 24, max: 30 } }, audio: false };
 
             try {
                 dashcamStream = await navigator.mediaDevices.getUserMedia(constraints);
@@ -2180,9 +2180,9 @@
         let currentSpeedKmh = 0;
 
         function getAdaptiveScanDelayMs() {
-            if (currentSpeedKmh >= 45) return 50;   // Max FPS back-to-back scanning on highways
-            if (currentSpeedKmh >= 20) return 120;  // High-FPS scanning for city driving
-            return 350;                             // ~2-3 FPS when slow or stationary
+            if (currentSpeedKmh >= 45) return 220;  // ~4 FPS on highways without starving video encoder
+            if (currentSpeedKmh >= 20) return 320;  // ~3 FPS for city driving
+            return 500;                             // 2 FPS when slow or stationary
         }
 
         function scheduleNextDashcamScan() {
@@ -2315,7 +2315,7 @@
                 const ctx = dashcamCanvas.getContext('2d', { willReadFrequently: true });
                 ctx.drawImage(source.el, 0, 0, targetWidth, targetHeight);
 
-                // 1. Run local 4-class ONNX inference with Road ROI Zoom (2x pixel detail) + 6x8 Road Grid Scanner
+                // 1. Run local 4-class ONNX inference in Web Worker + Road Grid Scanner
                 let modelReady = false;
                 let detections = [];
                 if (window.HazardDetector) {
@@ -2328,7 +2328,6 @@
                 if (window.RoadGridScanner) {
                     const recentBump = (Date.now() - lastBumpTimestamp) < 1800;
                     gridResult = window.RoadGridScanner.scanRoadGrid(dashcamCanvas, { recentBump });
-                    // Hybrid fusion: always merge grid detections that don't overlap with YOLO boxes
                     for (const gDet of gridResult.detections) {
                         const overlapsYolo = detections.some(yDet => {
                             const dx = Math.abs(yDet.x - gDet.x);
@@ -2341,12 +2340,14 @@
                     }
                 }
 
-                if (window.HazardDetector) {
-                    window.HazardDetector.drawDetectionsOverlay(overlayCanvas, detections, targetWidth, targetHeight);
-                }
-                if (window.RoadGridScanner && gridResult) {
-                    window.RoadGridScanner.drawGridOverlay(overlayCanvas, gridResult, targetWidth, targetHeight);
-                }
+                requestAnimationFrame(() => {
+                    if (window.HazardDetector) {
+                        window.HazardDetector.drawDetectionsOverlay(overlayCanvas, detections, targetWidth, targetHeight);
+                    }
+                    if (window.RoadGridScanner && gridResult) {
+                        window.RoadGridScanner.drawGridOverlay(overlayCanvas, gridResult, targetWidth, targetHeight);
+                    }
+                });
 
                 // If local ONNX model is active and nothing was detected on auto-scan, reset 2-frame counters & skip upload
                 if (modelReady && detections.length === 0 && !isManual) {
