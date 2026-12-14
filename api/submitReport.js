@@ -291,6 +291,38 @@ const HAZARD_CONFIG = {
         highType: 'Uncovered / Critical Manhole',
         normalType: 'Damaged Manhole Cover',
         filePrefix: 'manhole'
+    },
+    road_crack: {
+        label: 'Road Surface Crack',
+        shortLabel: 'Road Crack',
+        emoji: '⚡',
+        colorHex: '#EAB308',
+        discordColor: 0xEAB308,
+        department: 'Road Maintenance',
+        emailFrom: 'GeoPothole AI Road Dispatch',
+        actionText: 'A road surface crack has been detected by the road grid scanner and requires preventive sealing.',
+        baseCost: 800,
+        perSeverityCost: 300,
+        perBoxCost: 150,
+        highType: 'Severe Alligator Crack',
+        normalType: 'Longitudinal Road Crack',
+        filePrefix: 'crack'
+    },
+    uneven_surface: {
+        label: 'Uneven Road Surface',
+        shortLabel: 'Uneven Surface',
+        emoji: '〰️',
+        colorHex: '#F97316',
+        discordColor: 0xF97316,
+        department: 'Road Maintenance',
+        emailFrom: 'GeoPothole AI Road Dispatch',
+        actionText: 'An uneven / rough road surface patch has been detected and requires resurfacing inspection.',
+        baseCost: 1400,
+        perSeverityCost: 500,
+        perBoxCost: 250,
+        highType: 'Severe Rough Asphalt',
+        normalType: 'Uneven Road Patch',
+        filePrefix: 'uneven'
     }
 };
 

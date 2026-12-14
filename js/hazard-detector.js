@@ -1,10 +1,13 @@
 /**
- * GeoPothole AI — Free In-Browser 2-Class YOLOv8n ONNX Detector
+ * GeoPothole AI — Free In-Browser 4-Class YOLO11s ONNX Detector
  * Detects:
  *   0: pothole
  *   1: bulk_garbage
+ *   2: waterlogging
+ *   3: open_manhole
+ * Also renders grid-based road_crack & uneven_surface detections.
  *
- * Uses YOLOv8 letterbox preprocessing (preserves aspect ratio) and onnxruntime-web.
+ * Uses Road ROI Zoom (for Dashcam Mode) + YOLOv8 letterbox preprocessing.
  */
 (function (global) {
     const MODEL_URL = '/models/road-hazard.onnx';
@@ -14,9 +17,11 @@
         pothole: { label: 'POTHOLE', color: '#EF4444' },
         bulk_garbage: { label: 'BULK GARBAGE', color: '#F59E0B' },
         waterlogging: { label: 'WATERLOGGING', color: '#0EA5E9' },
-        open_manhole: { label: 'OPEN MANHOLE', color: '#A855F7' }
+        open_manhole: { label: 'OPEN MANHOLE', color: '#A855F7' },
+        road_crack: { label: 'ROAD CRACK', color: '#EAB308' },
+        uneven_surface: { label: 'UNEVEN SURFACE', color: '#F97316' }
     };
-    const CONF_THRESHOLD = 0.28;
+    const CONF_THRESHOLD = 0.25;
     const IOU_THRESHOLD = 0.45;
 
     let session = null;
@@ -24,6 +29,8 @@
     let modelStatus = 'idle'; // 'idle' | 'loading' | 'ready' | 'missing' | 'error'
     let offscreenCanvas = null;
     let offscreenCtx = null;
+    let roiCanvas = null;
+    let roiCtx = null;
 
     function ensureOffscreenCanvas() {
         if (!offscreenCanvas) {
@@ -33,6 +40,18 @@
             offscreenCtx = offscreenCanvas.getContext('2d', { willReadFrequently: true });
         }
         return { canvas: offscreenCanvas, ctx: offscreenCtx };
+    }
+
+    function ensureRoiCanvas(w, h) {
+        if (!roiCanvas) {
+            roiCanvas = document.createElement('canvas');
+            roiCtx = roiCanvas.getContext('2d', { willReadFrequently: true });
+        }
+        if (roiCanvas.width !== w || roiCanvas.height !== h) {
+            roiCanvas.width = w;
+            roiCanvas.height = h;
+        }
+        return { canvas: roiCanvas, ctx: roiCtx };
     }
 
     async function initHazardModel() {
@@ -58,7 +77,7 @@
                 executionProviders: ['wasm']
             });
             modelStatus = 'ready';
-            console.log('[HazardDetector] Custom 2-class ONNX model loaded.');
+            console.log('[HazardDetector] Custom 4-class ONNX model loaded.');
             return true;
         } catch (err) {
             modelStatus = 'error';
@@ -71,18 +90,31 @@
         return modelStatus;
     }
 
-    // YOLOv8 Letterbox resize (preserves aspect ratio with 114/255 gray padding)
-    function preprocess(sourceEl, srcW, srcH) {
+    // YOLOv8 Letterbox resize with optional Road ROI Zoom (crops out sky & dashboard)
+    function preprocess(sourceEl, srcW, srcH, useRoadROI = false) {
+        let inputEl = sourceEl;
+        let roiX = 0, roiY = 0, roiW = srcW, roiH = srcH;
+
+        if (useRoadROI && srcW > 100 && srcH > 100) {
+            roiX = Math.round(srcW * 0.10);
+            roiY = Math.round(srcH * 0.40);
+            roiW = Math.round(srcW * 0.80);
+            roiH = Math.round(srcH * 0.52);
+            const { canvas: rCanvas, ctx: rCtx } = ensureRoiCanvas(roiW, roiH);
+            rCtx.drawImage(sourceEl, roiX, roiY, roiW, roiH, 0, 0, roiW, roiH);
+            inputEl = rCanvas;
+        }
+
         const { ctx } = ensureOffscreenCanvas();
-        const scale = Math.min(INPUT_SIZE / srcW, INPUT_SIZE / srcH);
-        const newW = Math.round(srcW * scale);
-        const newH = Math.round(srcH * scale);
+        const scale = Math.min(INPUT_SIZE / roiW, INPUT_SIZE / roiH);
+        const newW = Math.round(roiW * scale);
+        const newH = Math.round(roiH * scale);
         const padX = Math.floor((INPUT_SIZE - newW) / 2);
         const padY = Math.floor((INPUT_SIZE - newH) / 2);
 
         ctx.fillStyle = 'rgb(114, 114, 114)';
         ctx.fillRect(0, 0, INPUT_SIZE, INPUT_SIZE);
-        ctx.drawImage(sourceEl, padX, padY, newW, newH);
+        ctx.drawImage(inputEl, padX, padY, newW, newH);
 
         const imgData = ctx.getImageData(0, 0, INPUT_SIZE, INPUT_SIZE).data;
         const floatData = new Float32Array(3 * INPUT_SIZE * INPUT_SIZE);
@@ -99,7 +131,11 @@
             tensor: new global.ort.Tensor('float32', floatData, [1, 3, INPUT_SIZE, INPUT_SIZE]),
             scale,
             padX,
-            padY
+            padY,
+            roiX,
+            roiY,
+            srcW,
+            srcH
         };
     }
 
@@ -140,14 +176,16 @@
         return kept;
     }
 
-    function decodeYoloOutput(outputTensor, scale, padX, padY, targetW, targetH) {
+    function decodeYoloOutput(outputTensor, prep, targetW, targetH) {
         const data = outputTensor.data;
-        const dims = outputTensor.dims; // [1, 4 + nc, N]
+        const dims = outputTensor.dims;
         if (!dims || dims.length !== 3) return [];
 
         const numAttrs = dims[1];
         const numBoxes = dims[2];
         const numClasses = numAttrs - 4;
+        const toTargetX = targetW / prep.srcW;
+        const toTargetY = targetH / prep.srcH;
 
         const candidates = [];
         for (let i = 0; i < numBoxes; i++) {
@@ -168,11 +206,16 @@
                 const rawW = data[2 * numBoxes + i];
                 const rawH = data[3 * numBoxes + i];
 
-                // Un-letterbox back to targetW x targetH pixel coordinates
-                const cx = Math.max(0, Math.min(targetW, (rawCx - padX) / scale));
-                const cy = Math.max(0, Math.min(targetH, (rawCy - padY) / scale));
-                const w = Math.min(targetW, rawW / scale);
-                const h = Math.min(targetH, rawH / scale);
+                // Un-letterbox from ROI -> map back to full source -> scale to targetW x targetH
+                const srcCx = prep.roiX + (rawCx - prep.padX) / prep.scale;
+                const srcCy = prep.roiY + (rawCy - prep.padY) / prep.scale;
+                const srcBoxW = rawW / prep.scale;
+                const srcBoxH = rawH / prep.scale;
+
+                const cx = Math.max(0, Math.min(targetW, srcCx * toTargetX));
+                const cy = Math.max(0, Math.min(targetH, srcCy * toTargetY));
+                const w = Math.min(targetW, srcBoxW * toTargetX);
+                const h = Math.min(targetH, srcBoxH * toTargetY);
 
                 if (w > 8 && h > 8) {
                     candidates.push({
@@ -181,7 +224,8 @@
                         x: cx,
                         y: cy,
                         width: w,
-                        height: h
+                        height: h,
+                        source: 'yolo'
                     });
                 }
             }
@@ -190,7 +234,7 @@
         return applyNMS(candidates);
     }
 
-    async function detectHazards(sourceEl, targetW, targetH) {
+    async function detectHazards(sourceEl, targetW, targetH, options = {}) {
         const ready = await initHazardModel();
         if (!ready || !session) {
             return { modelReady: false, detections: [] };
@@ -199,11 +243,11 @@
         try {
             const srcW = sourceEl.videoWidth || sourceEl.naturalWidth || sourceEl.width || targetW;
             const srcH = sourceEl.videoHeight || sourceEl.naturalHeight || sourceEl.height || targetH;
-            const { tensor, scale, padX, padY } = preprocess(sourceEl, srcW, srcH);
+            const prep = preprocess(sourceEl, srcW, srcH, Boolean(options.useRoadROI));
             const inputName = session.inputNames[0];
-            const outputs = await session.run({ [inputName]: tensor });
+            const outputs = await session.run({ [inputName]: prep.tensor });
             const outputName = session.outputNames[0];
-            const detections = decodeYoloOutput(outputs[outputName], scale, padX, padY, targetW, targetH);
+            const detections = decodeYoloOutput(outputs[outputName], prep, targetW, targetH);
             return { modelReady: true, detections };
         } catch (err) {
             console.warn('[HazardDetector] Inference error:', err.message);

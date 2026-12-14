@@ -21,6 +21,7 @@
     <!-- On-Device Free ONNX Runtime Web + Custom 2-Class Hazard Detector -->
     <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"></script>
     <script src="/js/hazard-detector.js"></script>
+    <script src="/js/road-grid-scanner.js"></script>
     
     <style>
         @import url('https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap');
@@ -979,7 +980,9 @@
                     pothole: [`Caution: High severity pothole ahead in ${m} meters.`, `सावधान, ${m} मीटर आगे सड़क पर बड़ा गड्ढा है।`, 'Reported Road Defect', 'High-Severity Pothole - Caution Recommended'],
                     bulk_garbage: [`Caution: Bulk garbage dump ahead in ${m} meters.`, `सावधान, ${m} मीटर आगे कचरे का ढेर है।`, 'Reported Bulk Garbage Dump', 'Bulk Garbage Dump - Sanitation Alert'],
                     waterlogging: [`Caution: Road waterlogging ahead in ${m} meters.`, `सावधान, ${m} मीटर आगे सड़क पर जलभराव है।`, 'Reported Road Waterlogging', 'Waterlogging Hazard - Slow Down'],
-                    open_manhole: [`Danger: Open manhole ahead in ${m} meters.`, `खतरा, ${m} मीटर आगे खुला मैनहोल है।`, 'Reported Open Manhole', 'CRITICAL: Open Manhole - Steer Clear']
+                    open_manhole: [`Danger: Open manhole ahead in ${m} meters.`, `खतरा, ${m} मीटर आगे खुला मैनहोल है।`, 'Reported Open Manhole', 'CRITICAL: Open Manhole - Steer Clear'],
+                    road_crack: [`Caution: Road crack ahead in ${m} meters.`, `सावधान, ${m} मीटर आगे सड़क में दरार है।`, 'Reported Road Crack', 'Road Surface Crack - Drive Carefully'],
+                    uneven_surface: [`Caution: Uneven road surface ahead in ${m} meters.`, `सावधान, ${m} मीटर आगे ऊबड़-खाबड़ सड़क है।`, 'Reported Uneven Road', 'Uneven Road Surface - Slow Down']
                 };
                 const [enMsg, hiMsg, defaultAddr, metaText] = proxAlerts[cat] || proxAlerts.pothole;
 
@@ -1167,7 +1170,9 @@
                             pothole: `<span class="inline-block px-1.5 py-0.5 rounded bg-red-100 text-red-800 border border-red-300 text-[10px] font-extrabold mb-1">Road Pothole</span>`,
                             bulk_garbage: `<span class="inline-block px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-extrabold mb-1">Bulk Garbage</span>`,
                             waterlogging: `<span class="inline-block px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 border border-sky-300 text-[10px] font-extrabold mb-1">Waterlogging</span>`,
-                            open_manhole: `<span class="inline-block px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 border border-purple-300 text-[10px] font-extrabold mb-1">Open Manhole</span>`
+                            open_manhole: `<span class="inline-block px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 border border-purple-300 text-[10px] font-extrabold mb-1">Open Manhole</span>`,
+                            road_crack: `<span class="inline-block px-1.5 py-0.5 rounded bg-yellow-100 text-yellow-800 border border-yellow-300 text-[10px] font-extrabold mb-1">Road Crack</span>`,
+                            uneven_surface: `<span class="inline-block px-1.5 py-0.5 rounded bg-orange-100 text-orange-800 border border-orange-300 text-[10px] font-extrabold mb-1">Uneven Surface</span>`
                         };
                         const catBadge = catBadges[report.hazardCategory] || catBadges.pothole;
                         const imgTag = report.imageUrl ? `<img src="${report.imageUrl}" class="leaflet-popup-image" alt="Incident view">` : '';
@@ -1769,8 +1774,21 @@
         let dashcamLastGpsPoint = null;
         let dashcamPotholesLogged = 0;
         let dashcamGarbageLogged = 0;
-        const consecutiveHits = { pothole: 0, bulk_garbage: 0, waterlogging: 0, open_manhole: 0 };
-        const lastReportTimestamps = { pothole: 0, bulk_garbage: 0, waterlogging: 0, open_manhole: 0 };
+        const consecutiveHits = { pothole: 0, bulk_garbage: 0, waterlogging: 0, open_manhole: 0, road_crack: 0, uneven_surface: 0 };
+        const lastReportTimestamps = { pothole: 0, bulk_garbage: 0, waterlogging: 0, open_manhole: 0, road_crack: 0, uneven_surface: 0 };
+        let lastBumpTimestamp = 0;
+
+        // Lightweight accelerometer bump listener for physical confirmation
+        if ('DeviceMotionEvent' in window) {
+            window.addEventListener('devicemotion', (ev) => {
+                const acc = ev.acceleration;
+                if (!acc) return;
+                const z = Math.abs(acc.z || 0);
+                if (z > 2.6 && currentSpeedKmh >= 8) {
+                    lastBumpTimestamp = Date.now();
+                }
+            });
+        }
         const DASHCAM_REPORT_COOLDOWN_MS = 6000;
 
         // Screen Wake Lock so windshield-mounted phone stays awake
@@ -2110,6 +2128,8 @@
                         bulk_garbage: ['Bulk garbage dump detected and logged to sanitation.', 'कचरे का ढेर मिला है और स्वच्छता विभाग को भेज दिया गया है।', `🗑️ BULK GARBAGE DETECTED (Severity ${sev}/10) - Logged`],
                         waterlogging: ['Road waterlogging detected and logged to drainage.', 'सड़क पर जलभराव मिला है और रिपोर्ट दर्ज कर दी गई है।', `🌊 WATERLOGGING DETECTED (Severity ${sev}/10) - Logged`],
                         open_manhole: ['Danger! Open manhole detected and logged.', 'खतरा! खुला मैनहोल मिला है और रिपोर्ट दर्ज कर दी गई है।', `🕳️ OPEN MANHOLE DETECTED (Severity ${sev}/10) - Logged`],
+                        road_crack: ['Road crack detected and logged.', 'सड़क में दरार मिली है और रिपोर्ट दर्ज कर दी गई है।', `⚡ ROAD CRACK DETECTED (Severity ${sev}/10) - Logged`],
+                        uneven_surface: ['Uneven road surface detected and logged.', 'ऊबड़-खाबड़ सड़क मिली है और रिपोर्ट दर्ज कर दी गई है।', `〰️ UNEVEN SURFACE DETECTED (Severity ${sev}/10) - Logged`],
                         pothole: ['Pothole detected and logged.', 'सड़क पर गड्ढा मिला है और रिपोर्ट दर्ज कर दी गई है।', `⚠️ POTHOLE DETECTED (Severity ${sev}/10) - Logged`]
                     };
                     const [enText, hiText, toastMsg] = alertConfigs[cat] || alertConfigs.pothole;
@@ -2157,14 +2177,30 @@
                 const ctx = dashcamCanvas.getContext('2d');
                 ctx.drawImage(source.el, 0, 0, targetWidth, targetHeight);
 
-                // 1. Run local free 2-class ONNX inference (pothole + bulk_garbage)
+                // 1. Run local 4-class ONNX inference with Road ROI Zoom (2x pixel detail) + 6x8 Road Grid Scanner
                 let modelReady = false;
                 let detections = [];
                 if (window.HazardDetector) {
-                    const localRes = await window.HazardDetector.detectHazards(dashcamCanvas, targetWidth, targetHeight);
+                    const localRes = await window.HazardDetector.detectHazards(dashcamCanvas, targetWidth, targetHeight, { useRoadROI: true });
                     modelReady = localRes.modelReady;
                     detections = localRes.detections || [];
+                }
+
+                let gridResult = null;
+                if (window.RoadGridScanner) {
+                    const recentBump = (Date.now() - lastBumpTimestamp) < 1800;
+                    gridResult = window.RoadGridScanner.scanRoadGrid(dashcamCanvas, { recentBump });
+                    // Hybrid fusion: if YOLO missed, use filtered grid detections (dividers/bumps/shadows/closed manholes already excluded)
+                    if (detections.length === 0 && gridResult.detections.length > 0) {
+                        detections = gridResult.detections;
+                    }
+                }
+
+                if (window.HazardDetector) {
                     window.HazardDetector.drawDetectionsOverlay(overlayCanvas, detections, targetWidth, targetHeight);
+                }
+                if (window.RoadGridScanner && gridResult) {
+                    window.RoadGridScanner.drawGridOverlay(overlayCanvas, gridResult, targetWidth, targetHeight);
                 }
 
                 // If local ONNX model is active and nothing was detected on auto-scan, reset 2-frame counters & skip upload
