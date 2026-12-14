@@ -20,8 +20,8 @@
     <script src="https://cdn.jsdelivr.net/npm/exifr/dist/lite.umd.js"></script>
     <!-- On-Device Free ONNX Runtime Web + Custom 2-Class Hazard Detector -->
     <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"></script>
-    <script src="/js/hazard-detector.js"></script>
-    <script src="/js/road-grid-scanner.js"></script>
+    <script src="/js/hazard-detector.js?v=8"></script>
+    <script src="/js/road-grid-scanner.js?v=8"></script>
     
     <style>
         @import url('https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap');
@@ -1957,7 +1957,14 @@
 
         function pickSupportedVideoMime() {
             if (typeof MediaRecorder === 'undefined') return '';
-            const candidates = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4'];
+            // Prefer hardware-accelerated H.264/MP4 or lightweight VP8; avoid heavy VP9 software encoding
+            const candidates = [
+                'video/mp4;codecs=avc1',
+                'video/mp4',
+                'video/webm;codecs=h264',
+                'video/webm;codecs=vp8',
+                'video/webm'
+            ];
             return candidates.find(m => MediaRecorder.isTypeSupported(m)) || '';
         }
 

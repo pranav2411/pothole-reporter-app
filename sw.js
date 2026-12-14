@@ -1,4 +1,4 @@
-const CACHE_NAME = 'geopothole-cache-v7';
+const CACHE_NAME = 'geopothole-cache-v8';
 const ASSETS_TO_CACHE = [
   '/manifest.json',
   '/icon-192.png',
@@ -41,11 +41,11 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // Always fetch HTML documents directly from network so client app is never stuck on stale code
-  if (event.request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
+  // Network-First for HTML and JS so code updates take effect immediately without stale cache
+  if (event.request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html' || url.pathname.startsWith('/js/')) {
     event.respondWith(
       fetch(event.request, { cache: 'no-cache' })
-        .catch(() => caches.match('/index.html'))
+        .catch(() => caches.match(event.request))
     );
     return;
   }

@@ -83,7 +83,7 @@
                 if (typeof global.Worker !== 'undefined') {
                     const ok = await new Promise((resolve) => {
                         try {
-                            worker = new global.Worker('/js/yolo-worker.js');
+                            worker = new global.Worker('/js/yolo-worker.js?v=8');
                             worker.onmessage = (e) => {
                                 const msg = e.data;
                                 if (msg.type === 'ready') {
