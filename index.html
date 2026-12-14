@@ -2328,9 +2328,16 @@
                 if (window.RoadGridScanner) {
                     const recentBump = (Date.now() - lastBumpTimestamp) < 1800;
                     gridResult = window.RoadGridScanner.scanRoadGrid(dashcamCanvas, { recentBump });
-                    // Hybrid fusion: if YOLO missed, use filtered grid detections (dividers/bumps/shadows/closed manholes already excluded)
-                    if (detections.length === 0 && gridResult.detections.length > 0) {
-                        detections = gridResult.detections;
+                    // Hybrid fusion: always merge grid detections that don't overlap with YOLO boxes
+                    for (const gDet of gridResult.detections) {
+                        const overlapsYolo = detections.some(yDet => {
+                            const dx = Math.abs(yDet.x - gDet.x);
+                            const dy = Math.abs(yDet.y - gDet.y);
+                            return dx < (yDet.width + gDet.width) * 0.45 && dy < (yDet.height + gDet.height) * 0.45;
+                        });
+                        if (!overlapsYolo) {
+                            detections.push(gDet);
+                        }
                     }
                 }
 

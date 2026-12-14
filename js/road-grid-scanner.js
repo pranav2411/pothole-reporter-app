@@ -107,43 +107,45 @@
 
             let flaggedInRow = 0;
             for (const cell of rowCells) {
-                // Filter 1: Ignore painted lane markings, dividers & painted speed bumps
-                if (cell.paintRatio > 0.14) {
+                // Compute fraction of pixels significantly darker than local asphalt
+                const darkThresh = Math.max(20, rowMedianLum - 26);
+                let darkPixels = 0;
+                let brightPixels = 0;
+                for (let i = 0; i < cell.lums.length; i++) {
+                    if (cell.lums[i] < darkThresh) darkPixels++;
+                    if (cell.lums[i] > 195) brightPixels++;
+                }
+                const darkRatio = cell.lums.length > 0 ? darkPixels / cell.lums.length : 0;
+                const brightRatio = cell.lums.length > 0 ? brightPixels / cell.lums.length : 0;
+                cell.darkRatio = darkRatio;
+                cell.brightRatio = brightRatio;
+
+                // Filter 1: Ignore painted lane markings & dividers (bright paint WITHOUT a dark muddy pothole rim)
+                if (cell.paintRatio > 0.22 && darkRatio < 0.12) {
                     cell.status = 'ignored_marking';
                     continue;
                 }
 
-                // Compute fraction of pixels significantly darker than local asphalt
-                const darkThresh = Math.max(20, rowMedianLum - 26);
-                let darkPixels = 0;
-                for (let i = 0; i < cell.lums.length; i++) {
-                    if (cell.lums[i] < darkThresh) darkPixels++;
-                }
-                const darkRatio = cell.lums.length > 0 ? darkPixels / cell.lums.length : 0;
-                cell.darkRatio = darkRatio;
-
                 // Filter 2: Ignore smooth shadows (dark but low interior edge roughness)
-                if (darkRatio > 0.30 && cell.edgeDensity < 22) {
+                if (darkRatio > 0.30 && cell.edgeDensity < 22 && brightRatio < 0.10) {
                     cell.status = 'ignored_shadow';
                     continue;
                 }
 
-                // Filter 3: Ignore smooth intact manhole covers / clean patches (moderate gray, low edge variance)
-                if (cell.edgeDensity < 24 && darkRatio < 0.24) {
-                    cell.status = 'smooth';
-                    continue;
-                }
-
-                // Candidate surface anomaly
-                if (darkRatio >= 0.24 && cell.edgeDensity >= 28) {
+                // Water-filled pothole (bright sky reflection + dark muddy rim + rough edge)
+                if (brightRatio >= 0.16 && darkRatio >= 0.10 && cell.edgeDensity >= 22) {
+                    cell.status = 'pothole';
+                    cell.confidence = Math.min(0.66, 0.32 + brightRatio * 0.35 + darkRatio * 0.3);
+                    flaggedInRow++;
+                } else if (darkRatio >= 0.22 && cell.edgeDensity >= 26) {
                     cell.status = 'pothole';
                     cell.confidence = Math.min(0.62, 0.28 + darkRatio * 0.4 + (cell.edgeDensity - 24) * 0.006);
                     flaggedInRow++;
-                } else if (cell.edgeDensity >= 30 && darkRatio < 0.24) {
+                } else if (cell.edgeDensity >= 30 && darkRatio < 0.22) {
                     cell.status = 'road_crack';
                     cell.confidence = Math.min(0.55, 0.26 + (cell.edgeDensity - 28) * 0.007);
                     flaggedInRow++;
-                } else if (cell.edgeDensity >= 25 && darkRatio >= 0.15) {
+                } else if (cell.edgeDensity >= 25 && darkRatio >= 0.14) {
                     cell.status = 'uneven_surface';
                     cell.confidence = Math.min(0.52, 0.25 + (cell.edgeDensity - 24) * 0.005);
                     flaggedInRow++;
@@ -168,18 +170,19 @@
         const detections = [];
 
         if (anomalous.length > 0) {
-            // Pick highest-confidence cell (or cluster) for reporting
             const bumpBoost = options.recentBump ? 0.12 : 0;
-            const top = [...anomalous].sort((a, b) => b.confidence - a.confidence)[0];
-            detections.push({
-                class: top.status,
-                confidence: Math.min(0.85, top.confidence + bumpBoost),
-                x: top.x + top.width / 2,
-                y: top.y + top.height / 2,
-                width: top.width,
-                height: top.height,
-                source: 'grid'
-            });
+            const sorted = [...anomalous].sort((a, b) => b.confidence - a.confidence).slice(0, 6);
+            for (const cell of sorted) {
+                detections.push({
+                    class: cell.status,
+                    confidence: Math.min(0.85, cell.confidence + bumpBoost),
+                    x: cell.x + cell.width / 2,
+                    y: cell.y + cell.height / 2,
+                    width: cell.width,
+                    height: cell.height,
+                    source: 'grid'
+                });
+            }
         }
 
         return { cells, detections };
