@@ -2280,7 +2280,6 @@
                     const [enText, hiText, toastMsg] = alertConfigs[cat] || alertConfigs.pothole;
                     speakHazardWarning(enText, hiText);
                     showDashcamToast(toastMsg, 3500);
-                    loadMapMarkers();
                 } else if (!res.ok) {
                     console.warn("Dashcam backend error:", data.message);
                     showDashcamToast(`API Notice: ${data.message || 'Server error'}`, 2500);
@@ -2296,6 +2295,9 @@
                 isUploadingDashcamReport = false;
             }
         }
+
+        let gridSmallCanvas = null;
+        let gridSmallCtx = null;
 
         async function captureAndAnalyzeDashcamFrame(isManual = false) {
             if (isDashcamScanning && !isManual) return;
@@ -2317,12 +2319,14 @@
                     targetHeight = Math.round((targetHeight * maxDim) / targetWidth);
                     targetWidth = maxDim;
                 }
-                dashcamCanvas.width = targetWidth;
-                dashcamCanvas.height = targetHeight;
+                if (dashcamCanvas.width !== targetWidth || dashcamCanvas.height !== targetHeight) {
+                    dashcamCanvas.width = targetWidth;
+                    dashcamCanvas.height = targetHeight;
+                }
                 const ctx = dashcamCanvas.getContext('2d', { willReadFrequently: true });
                 ctx.drawImage(source.el, 0, 0, targetWidth, targetHeight);
 
-                // 1. Run local 4-class ONNX inference in Web Worker + Road Grid Scanner
+                // 1. Run 4-class ONNX inference in Web Worker + lightweight 240px Road Grid Scanner
                 let modelReady = false;
                 let detections = [];
                 if (window.HazardDetector) {
@@ -2333,9 +2337,32 @@
 
                 let gridResult = null;
                 if (window.RoadGridScanner) {
+                    const gW = 240;
+                    const gH = Math.round((targetHeight * gW) / targetWidth);
+                    if (!gridSmallCanvas) {
+                        gridSmallCanvas = document.createElement('canvas');
+                        gridSmallCtx = gridSmallCanvas.getContext('2d', { willReadFrequently: true });
+                    }
+                    if (gridSmallCanvas.width !== gW || gridSmallCanvas.height !== gH) {
+                        gridSmallCanvas.width = gW;
+                        gridSmallCanvas.height = gH;
+                    }
+                    gridSmallCtx.drawImage(dashcamCanvas, 0, 0, gW, gH);
                     const recentBump = (Date.now() - lastBumpTimestamp) < 1800;
-                    gridResult = window.RoadGridScanner.scanRoadGrid(dashcamCanvas, { recentBump });
+                    gridResult = window.RoadGridScanner.scanRoadGrid(gridSmallCanvas, { recentBump });
+                    const gScaleX = targetWidth / gW;
+                    const gScaleY = targetHeight / gH;
+                    for (const cell of gridResult.cells) {
+                        cell.x *= gScaleX;
+                        cell.y *= gScaleY;
+                        cell.width *= gScaleX;
+                        cell.height *= gScaleY;
+                    }
                     for (const gDet of gridResult.detections) {
+                        gDet.x *= gScaleX;
+                        gDet.y *= gScaleY;
+                        gDet.width *= gScaleX;
+                        gDet.height *= gScaleY;
                         const overlapsYolo = detections.some(yDet => {
                             const dx = Math.abs(yDet.x - gDet.x);
                             const dy = Math.abs(yDet.y - gDet.y);
@@ -2388,6 +2415,10 @@
 
                 if (isManual) {
                     showDashcamToast("Scanning frame with 2-class Road Hazard Vision...", 2500);
+                }
+
+                if (!isManual && isUploadingDashcamReport) {
+                    return;
                 }
 
                 const frameBase64 = dashcamCanvas.toDataURL('image/jpeg', 0.7).split(',')[1];
